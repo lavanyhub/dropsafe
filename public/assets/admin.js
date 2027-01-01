@@ -230,3 +230,52 @@ if (learn) {
   form.addEventListener('submit', (e) => e.preventDefault());
   score();
 }
+
+/* A mouse wheel moves in steps. This turns each step into a glide. Touch, trackpads, keys and the scroll bar stay as they are. */
+if (!calm && matchMedia('(pointer: fine)').matches) {
+  const page = document.scrollingElement;
+  let goal = 0;
+  let at = 0;
+  let last = 0;
+  const glide = (t) => {
+    if (!last) return;
+    const k = 1 - Math.exp(-(t - last) / 110);
+    last = t;
+    at += (goal - at) * k;
+    const done = Math.abs(goal - at) < .6;
+    window.scrollTo({ top: done ? goal : at, behavior: 'instant' });
+    if (done) last = 0; else requestAnimationFrame(glide);
+  };
+  const stop = () => { last = 0; };
+  window.addEventListener('wheel', (e) => {
+    const step = e.deltaMode === 1 ? e.deltaY * 34 : e.deltaY;
+    const wheel = e.deltaMode === 1 || (Math.abs(step) >= 80 && e.deltaX === 0);
+    if (!wheel || e.ctrlKey || e.shiftKey || e.defaultPrevented || document.querySelector('dialog[open]') || e.target.closest('select, textarea')) { stop(); return; }
+    e.preventDefault();
+    if (!last) { at = goal = window.scrollY; last = performance.now(); requestAnimationFrame(glide); }
+    goal = Math.max(0, Math.min(page.scrollHeight - window.innerHeight, goal + step));
+  }, { passive: false });
+  ['keydown', 'pointerdown', 'touchstart'].forEach((n) => window.addEventListener(n, stop, { passive: true }));
+}
+
+/* The day passes as you scroll Overview, Real data and Training: the page warms up, then turns to dusk. */
+if (!calm && document.body.matches('.day')) {
+  const top = $('.hero');
+  const sky = [[234, 238, 251], [255, 229, 209], [246, 212, 219], [212, 207, 244]];
+  let queued = false;
+  const light = () => {
+    queued = false;
+    const way = Math.max(0, Math.min(1, window.scrollY / Math.max(1, document.scrollingElement.scrollHeight - window.innerHeight))) * (sky.length - 1);
+    const leg = Math.min(sky.length - 2, Math.floor(way));
+    document.body.style.backgroundColor = `rgb(${sky[leg].map((c, k) => Math.round(c + (sky[leg + 1][k] - c) * (way - leg))).join(' ')})`;
+    document.body.style.setProperty('--way', (way / (sky.length - 1)).toFixed(3));
+    if (top) {
+      const box = top.getBoundingClientRect();
+      top.style.setProperty('--gone', Math.max(0, Math.min(1, -box.top / box.height)).toFixed(3));
+    }
+  };
+  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(light); } };
+  window.addEventListener('scroll', ask, { passive: true });
+  window.addEventListener('resize', ask);
+  light();
+}

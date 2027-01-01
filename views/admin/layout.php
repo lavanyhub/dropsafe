@@ -5,7 +5,7 @@ $menu = ['overview' => ['Overview', '/admin'], 'orders' => ['Orders', '/admin/or
 <html lang="en-IN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="color-scheme" content="light">
 <title><?= View::e($title) ?></title><link rel="icon" href="/assets/icon.svg" type="image/svg+xml"><link rel="preload" href="/assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= $asset('admin.css') ?>"></head>
-<body><a class="skip" href="#main">Skip to content</a>
+<body<?= in_array($section, ['overview', 'real', 'training'], true) ? ' class="day"' : '' ?>><a class="skip" href="#main">Skip to content</a>
 <aside class="side"><a class="logo" href="/admin">nomara</a><button class="menu" data-menu aria-expanded="false" aria-controls="nav">Menu</button>
 <nav id="nav"><?php foreach ($menu as $key => [$label, $href]) : ?><a href="<?= $href ?>" <?= $key === $section ? 'aria-current="page"' : '' ?>><?= $label ?></a><?php endforeach ?>
 <a class="out" href="/" target="_blank" rel="noopener">View the shop</a>
