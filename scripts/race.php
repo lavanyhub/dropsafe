@@ -80,7 +80,7 @@ printf("  Usual code: %2d orders accepted, oversold by %d\n", $naive, max(0, $na
 printf("  DropSafe:   %2d orders accepted, oversold by %d (stock %d, reserved %d)\n", $safe, max(0, $safe - $units), ...array_values($row));
 // Clean up, so the demo never pollutes real reports.
 $app->db->pdo->exec('DROP TABLE naive_stock');
-$app->db->run("DELETE FROM outbox WHERE JSON_VALUE(payload, '$.order_id') > ?", [$firstOrder]);
+$app->db->run("DELETE FROM outbox WHERE order_id > ?", [$firstOrder]);
 $app->db->run('DELETE FROM order_items WHERE variant_id = ?', [$variant]);
 $app->db->run('DELETE FROM stock_ledger WHERE variant_id = ?', [$variant]);
 $app->db->run('DELETE o FROM orders o LEFT JOIN order_items i ON i.order_id = o.id WHERE o.id > ? AND i.order_id IS NULL', [$firstOrder]);

@@ -67,6 +67,24 @@ final class Stock
         }
     }
 
+    /** Recount by hand in the admin. Refused if it would break a promise already made to a customer. */
+    public function setOwned(int $variantId, int $units): bool
+    {
+        $before = (int) $this->db->value('SELECT stock FROM variants WHERE id = ?', [$variantId]);
+        $changed = $this->db->run(
+            'UPDATE variants SET stock = ? WHERE id = ? AND reserved <= ?',
+            [$units, $variantId, $units]
+        )->rowCount();
+        if ($changed === 1) {
+            $this->db->run(
+                "INSERT INTO stock_ledger (variant_id, action, qty) VALUES (?, 'adjust', ?)",
+                [$variantId, $units - $before]
+            );
+        }
+
+        return $changed === 1 || $before === $units;
+    }
+
     private function log(int $variantId, int $orderId, string $action, int $qty): void
     {
         $this->db->run(

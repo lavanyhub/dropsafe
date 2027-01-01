@@ -15,11 +15,12 @@ final class Outbox
     }
 
     /** @param array<string,mixed> $payload */
-    public function add(string $topic, string $dedupeKey, array $payload): void
+    public function add(string $topic, string $dedupeKey, array $payload, int $delayMinutes = 0): void
     {
         $this->db->run(
-            'INSERT IGNORE INTO outbox (topic, dedupe_key, payload) VALUES (?, ?, ?)',
-            [$topic, $dedupeKey, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]
+            'INSERT IGNORE INTO outbox (topic, dedupe_key, payload, available_at)
+             VALUES (?, ?, ?, UTC_TIMESTAMP() + INTERVAL ? MINUTE)',
+            [$topic, $dedupeKey, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $delayMinutes]
         );
     }
 

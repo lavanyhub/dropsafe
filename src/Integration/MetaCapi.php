@@ -12,6 +12,7 @@ final class MetaCapi
         private readonly string $token,
         private readonly string $version,
         private readonly string $logDir,
+        private readonly string $testCode = '',
     ) {
     }
 
@@ -28,12 +29,17 @@ final class MetaCapi
             'event_id' => $order['public_id'],
             'action_source' => 'website',
             'event_source_url' => $url,
-            'user_data' => [
+            'user_data' => array_filter([
+                // Sent unhashed because Meta requires it: these match the sale to the ad click.
+                'client_ip_address' => $order['ip'] ?? null,
+                'client_user_agent' => $order['user_agent'] ?? null,
+                'fbp' => $order['fbp'] ?? null,
+                'fbc' => $order['fbc'] ?? null,
                 'em' => [$hash($order['email'])],
                 'ph' => [$hash('91' . $order['phone'])],
                 'zp' => [$hash($order['pincode'])],
                 'country' => [$hash('in')],
-            ],
+            ]),
             'custom_data' => [
                 'currency' => 'INR',
                 'value' => $order['total'] / 100,
@@ -56,7 +62,7 @@ final class MetaCapi
         }
         Http::post(
             "https://graph.facebook.com/$this->version/$this->pixelId/events",
-            ['data' => [$event]],
+            ['data' => [$event]] + ($this->testCode !== '' ? ['test_event_code' => $this->testCode] : []),
             ["Authorization: Bearer $this->token"]
         );
     }

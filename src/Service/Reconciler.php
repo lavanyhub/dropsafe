@@ -16,12 +16,12 @@ final class Reconciler
     /** @return array<string,mixed> */
     public function report(): array
     {
-        $site = (int) $this->db->value('SELECT COUNT(*) FROM orders WHERE confirmed_at IS NOT NULL');
+        $site = (int) $this->db->value("SELECT COUNT(*) FROM orders WHERE confirmed_at IS NOT NULL AND channel = 'site'");
         $ga4 = (int) $this->db->value('SELECT COUNT(*) FROM ga4_purchases');
         $missing = $this->db->all(
-            'SELECT o.public_id, o.payment_method, o.total, o.utm_source FROM orders o
+            "SELECT o.public_id, o.payment_method, o.total, o.utm_source FROM orders o
              LEFT JOIN ga4_purchases g ON g.transaction_id = o.public_id
-             WHERE o.confirmed_at IS NOT NULL AND g.transaction_id IS NULL ORDER BY o.id DESC LIMIT 50'
+             WHERE o.confirmed_at IS NOT NULL AND o.channel = 'site' AND g.transaction_id IS NULL ORDER BY o.id DESC LIMIT 50"
         );
         $ghosts = (int) $this->db->value(
             'SELECT COUNT(*) FROM ga4_purchases g LEFT JOIN orders o ON o.public_id = g.transaction_id

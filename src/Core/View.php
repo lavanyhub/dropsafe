@@ -6,12 +6,28 @@ namespace DropSafe\Core;
 
 final class View
 {
-    public readonly string $nonce;
+    /** @var array{script:list<string>,style:list<string>} */
+    private array $hashes = ['script' => [], 'style' => []];
 
     /** @param array<string,mixed> $shared */
     public function __construct(private readonly string $dir, private array $shared = [])
     {
-        $this->nonce = base64_encode(random_bytes(12));
+    }
+
+    /**
+     * The security policy allows an inline block only if its exact text was registered here.
+     * Unlike a random nonce, this stays valid when the page is stored by a CDN.
+     */
+    public function inline(string $tag, string $code): string
+    {
+        $this->hashes[$tag][] = "'sha256-" . base64_encode(hash('sha256', $code, true)) . "'";
+
+        return "<$tag>$code</$tag>";
+    }
+
+    public function hashes(string $tag): string
+    {
+        return implode(' ', array_unique($this->hashes[$tag]));
     }
 
     public function share(string $key, mixed $value): void
@@ -74,12 +90,16 @@ final class View
         ));
         $attrs = $priority ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"';
 
+        $avif = is_file(dirname(__DIR__, 2) . "/public/img/$name-800.avif")
+            ? sprintf('<source type="image/avif" srcset="%s" sizes="%s">', self::e($set('avif')), self::e($sizes))
+            : '';
+
         return sprintf(
-            '<picture><source type="image/avif" srcset="%s" sizes="%s"><source type="image/webp" srcset="%s" '
-            . 'sizes="%2$s"><img src="/img/%s-800.webp" width="800" height="1000" alt="%s" %s></picture>',
-            self::e($set('avif')),
-            self::e($sizes),
+            '<picture>%s<source type="image/webp" srcset="%s" sizes="%s"><img src="/img/%s-800.webp" width="800" '
+            . 'height="1000" alt="%s" %s></picture>',
+            $avif,
             self::e($set('webp')),
+            self::e($sizes),
             self::e($name),
             self::e($alt),
             $attrs

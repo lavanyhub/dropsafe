@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DropSafe\Tests\Integration;
 
 use DropSafe\App;
+use DropSafe\Core\Migrator;
 use DropSafe\Service\CheckoutError;
 use DropSafe\Service\OutOfStock;
 use PHPUnit\Framework\TestCase;
@@ -18,12 +19,9 @@ final class OrderFlowTest extends TestCase
     {
         $this->app = new App(dirname(__DIR__, 2), (string) getenv('TEST_DSN'));
         $pdo = $this->app->db->pdo;
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        foreach ($this->app->db->all('SHOW TABLES') as $row) {
-            $pdo->exec('DROP TABLE `' . array_values($row)[0] . '`');
-        }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        $pdo->exec((string) file_get_contents(dirname(__DIR__, 2) . '/database/schema.sql'));
+        $migrator = new Migrator($this->app->db, dirname(__DIR__, 2) . '/database/migrations');
+        $migrator->dropEverything();
+        $migrator->run();
         $pdo->exec("INSERT INTO products (slug,name,category,tagline,description,specs,weight_g)
             VALUES ('t','Test bag','Bags','-','-','{}',500)");
         $pdo->exec("INSERT INTO variants (product_id,sku,colour,hex,image,price,stock) VALUES (1,'T1','-','#000000','-',149900,2)");

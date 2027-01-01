@@ -17,6 +17,16 @@ final class Session
             'lifetime' => 0, 'path' => '/', 'secure' => $secure, 'httponly' => true, 'samesite' => 'Lax',
         ]);
         session_start();
+        $now = time();
+        // An admin is signed out after 30 quiet minutes, or 12 hours in total.
+        if (
+            isset($_SESSION['admin'])
+            && ($now - ($_SESSION['seen'] ?? 0) > 1800 || $now - ($_SESSION['admin_since'] ?? 0) > 43200)
+        ) {
+            unset($_SESSION['admin']);
+            session_regenerate_id(true);
+        }
+        $_SESSION['seen'] = $now;
         $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
         $_SESSION['visitor'] ??= bin2hex(random_bytes(8));
     }
