@@ -1,0 +1,12 @@
+{
+  "name": "lavanyhub/dropsafe",
+  "description": "A PHP/MySQL commerce engine built to survive sale-day traffic: no oversells, no lost payments, no tracking gaps.",
+  "type": "project",
+  "license": "MIT",
+  "require": { "php": ">=8.2", "ext-pdo": "*", "ext-json": "*", "ext-curl": "*", "ext-mbstring": "*" },
+  "require-dev": { "phpunit/phpunit": "^9.6", "squizlabs/php_codesniffer": "^3.10" },
+  "suggest": { "ext-redis": "Shared cache and rate limiting", "ext-pcntl": "Needed to run the concurrency demo and test" },
+  "autoload": { "psr-4": { "DropSafe\\": "src/" } },
+  "autoload-dev": { "psr-4": { "DropSafe\\Tests\\": "tests/" } },
+  "scripts": { "test": "phpunit", "lint": "phpcs -n --standard=PSR12 --ignore=vendor src tests bin public/index.php" }
+}

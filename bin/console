@@ -1,0 +1,76 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use DropSafe\App;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$root = dirname(__DIR__);
+$app = new App($root);
+$command = $argv[1] ?? 'help';
+
+switch ($command) {
+    case 'migrate':
+        foreach ($app->db->all('SHOW TABLES') as $row) {
+            if (($argv[2] ?? '') !== '--fresh') {
+                exit("Tables already exist. Use: bin/console migrate --fresh (this erases all data)\n");
+            }
+            $app->db->pdo->exec('SET FOREIGN_KEY_CHECKS = 0; DROP TABLE `' . array_values($row)[0] . '`');
+        }
+        $app->db->pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        $app->db->pdo->exec((string) file_get_contents("$root/database/schema.sql"));
+        echo "Schema ready.\n";
+        break;
+    case 'seed':
+        require "$root/database/seed.php";
+        break;
+    case 'admin':
+        $email = $argv[2] ?? exit("Usage: bin/console admin you@example.com\n");
+        $password = bin2hex(random_bytes(6));
+        $app->db->run(
+            'INSERT INTO admins (email, password_hash) VALUES (?, ?)
+             ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)',
+            [$email, password_hash($password, PASSWORD_ARGON2ID)]
+        );
+        echo "Admin $email, password $password (shown once)\n";
+        break;
+    case 'expire':
+        echo $app->orders->expireHolds() . " expired holds released.\n";
+        break;
+    case 'work':
+        echo $app->outbox->work($app->outboxHandlers(), 200) . " messages processed.\n";
+        break;
+    case 'import-ga4': // CSV export with columns: transaction id, revenue
+        $file = fopen($argv[2] ?? exit("Usage: bin/console import-ga4 file.csv\n"), 'r');
+        fgetcsv($file, null, ',', '"', '');
+        for ($n = 0; $row = fgetcsv($file, null, ',', '"', ''); $n++) {
+            $app->db->run(
+                'REPLACE INTO ga4_purchases (transaction_id, value) VALUES (?, ?)',
+                [$row[0], (int) round((float) $row[1] * 100)]
+            );
+        }
+        echo "$n GA4 purchases imported.\n";
+        break;
+    case 'reconcile':
+        $r = $app->reconciler->report();
+        printf(
+            "Site %d | GA4 %d | gap %.1f%% (%s, target 5%%) | in GA4 but not real: %d | wrong value: %d\n",
+            $r['site'],
+            $r['ga4'],
+            $r['gap'] * 100,
+            $r['ok'] ? 'OK' : 'FIX',
+            $r['ghosts'],
+            $r['wrongValue']
+        );
+        foreach (array_slice($r['missing'], 0, 10) as $m) {
+            echo "  missing in GA4: {$m['public_id']} {$m['payment_method']} ₹" . $m['total'] / 100 . "\n";
+        }
+        break;
+    case 'race':
+        require "$root/scripts/race.php";
+        break;
+    default:
+        echo "Commands: migrate [--fresh], seed, admin <email>, expire, work, import-ga4 <csv>, reconcile, race\n";
+}

@@ -1,0 +1,11 @@
+node_modules/
+vendor/
+.env
+.env.*
+!.env.example
+var/log/*
+var/cache/*
+var/backups/
+!.gitkeep
+*.key
+.phpunit*

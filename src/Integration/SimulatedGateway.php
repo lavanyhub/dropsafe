@@ -1,0 +1,33 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DropSafe\Integration;
+
+/** Signs messages exactly like the real gateway, so the verification code path is the same one. */
+final class SimulatedGateway implements PaymentGateway
+{
+    public function __construct(private readonly string $logDir)
+    {
+    }
+
+    public function createOrder(int $paise, string $receipt): string
+    {
+        return 'order_sim' . bin2hex(random_bytes(6));
+    }
+
+    public function refund(string $paymentId, int $paise): void
+    {
+        file_put_contents("$this->logDir/refunds.log", "$paymentId $paise\n", FILE_APPEND | LOCK_EX);
+    }
+
+    public function secret(): string
+    {
+        return 'simulator_secret';
+    }
+
+    public function isSimulator(): bool
+    {
+        return true;
+    }
+}

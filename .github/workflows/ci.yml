@@ -1,0 +1,20 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env: { MYSQL_DATABASE: dropsafe_test, MYSQL_USER: app, MYSQL_PASSWORD: app, MYSQL_RANDOM_ROOT_PASSWORD: "yes" }
+        ports: ["3306:3306"]
+        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: "8.3", extensions: "pdo_mysql, redis, pcntl" }
+      - run: composer install --no-progress
+      - run: composer audit
+      - run: composer lint
+      - run: composer test
+        env: { RAZORPAY_WEBHOOK_SECRET: ci_secret }

@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DropSafe\Service;
+
+use DropSafe\Core\Cache;
+use DropSafe\Core\Database;
+
+final class Catalogue
+{
+    public function __construct(private readonly Database $db, private readonly Cache $cache)
+    {
+    }
+
+    /** Names, prices and images are cached for a minute. Stock never is.
+     *  @return list<array<string,mixed>> */
+    public function all(): array
+    {
+        return $this->cache->remember('catalogue', 60, function (): array {
+            $products = $this->db->all('SELECT * FROM products ORDER BY sort');
+            $variants = $this->db->all('SELECT id, product_id, sku, colour, hex, image, price FROM variants ORDER BY id');
+
+            return array_map(static function (array $p) use ($variants): array {
+                $p['specs'] = json_decode((string) $p['specs'], true);
+                $p['variants'] = array_values(array_filter(
+                    $variants,
+                    static fn (array $v): bool => $v['product_id'] === $p['id']
+                ));
+
+                return $p;
+            }, $products);
+        });
+    }
+
+    /** @return array<string,mixed>|null */
+    public function find(string $slug): ?array
+    {
+        foreach ($this->all() as $product) {
+            if ($product['slug'] === $slug) {
+                return $product;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array<int,int> variant id => units that can be sold right now */
+    public function available(int $productId): array
+    {
+        $rows = $this->db->all('SELECT id, stock - reserved AS free FROM variants WHERE product_id = ?', [$productId]);
+
+        return array_map(intval(...), array_column($rows, 'free', 'id'));
+    }
+
+    /** @return array{count:int,average:float} */
+    public function rating(int $productId): array
+    {
+        $row = $this->db->one('SELECT COUNT(*) c, COALESCE(AVG(rating), 0) a FROM reviews WHERE product_id = ?', [$productId]);
+
+        return ['count' => (int) $row['c'], 'average' => round((float) $row['a'], 1)];
+    }
+
+    /** @param array<int,int> $cart
+     *  @return list<array<string,mixed>> */
+    public function cartLines(array $cart): array
+    {
+        if ($cart === []) {
+            return [];
+        }
+        $marks = implode(',', array_fill(0, count($cart), '?'));
+        $rows = $this->db->all(
+            "SELECT v.id, v.sku, v.colour, v.image, v.price, v.stock - v.reserved AS free, p.name, p.slug, p.category
+             FROM variants v JOIN products p ON p.id = v.product_id WHERE v.id IN ($marks) ORDER BY v.id",
+            array_keys($cart)
+        );
+
+        return array_map(static fn (array $r): array => $r + ['qty' => $cart[(int) $r['id']]], $rows);
+    }
+}
