@@ -1,5 +1,7 @@
 # DropSafe
 
+**Live demo:** https://lavanyhub.github.io/dropsafe/ and its [dashboard](https://lavanyhub.github.io/dropsafe/admin/). GitHub Pages cannot run PHP, so the demo is a copy of the real pages, rebuilt every night, with cart, payment and delivery played in the browser. The PHP app itself runs with the steps below.
+
 A PHP 8.3 and MySQL store that stays correct on its worst day: a sale, where hundreds of people want the last few bags.
 
 Small shops lose money in four quiet ways when traffic spikes. They sell stock they do not have. A customer pays, the browser closes, and the order vanishes. Cash-on-delivery parcels come back unopened. And the ad platform learns from the wrong sales. DropSafe is a full storefront built around those four problems.

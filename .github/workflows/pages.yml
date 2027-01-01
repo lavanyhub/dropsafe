@@ -1,0 +1,33 @@
+# Publishes the browser demo to GitHub Pages: after every change, and every night so its dates stay fresh.
+name: live demo
+on: { push: { branches: [main] }, schedule: [{ cron: "47 20 * * *" }], workflow_dispatch: {} }
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    services:
+      db:
+        image: mariadb:10.11
+        env: { MARIADB_DATABASE: dropsafe, MARIADB_USER: app, MARIADB_PASSWORD: app, MARIADB_RANDOM_ROOT_PASSWORD: "yes" }
+        ports: ["3306:3306"]
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: "8.3", extensions: "pdo_mysql, gd, mbstring, curl" }
+      - run: composer install --no-dev --optimize-autoloader --no-progress
+      - name: Run the real shop and copy it
+        run: |
+          cp .env.example .env && sed -i 's/^REDIS_HOST=.*/REDIS_HOST=/' .env
+          php bin/console migrate && php bin/console seed --demo
+          export ADMIN_EMAIL=owner@nomara.example
+          ADMIN_PASSWORD=$(php bin/console admin "$ADMIN_EMAIL" | sed 's/.*password \([^ ]*\).*/\1/'); export ADMIN_PASSWORD
+          PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 -t public public/index.php > /tmp/shop.log 2>&1 &
+          sleep 2
+          python3 scripts/static_demo.py http://localhost:8080 "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}" site
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
