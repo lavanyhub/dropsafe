@@ -5,8 +5,10 @@ name: deploy
 on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: read }
 concurrency: { group: deploy, cancel-in-progress: false }
+# Does nothing until the repository variable DEPLOY_READY is set to yes.
 jobs:
   build:
+    if: vars.DEPLOY_READY == 'yes'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -16,7 +16,8 @@ Any host with PHP 8.2+, MySQL 8 or MariaDB 10.6+, SSH and cron works. Hostinger'
 
 1. Create two environments in Settings > Environments: `staging` and `production`. Add yourself as a required reviewer on `production`.
 2. Give each one these secrets: `SSH_HOST`, `SSH_USER`, `SSH_PORT`, `SSH_KEY`, `SSH_KNOWN_HOSTS`. And these variables: `BASE_DIR`, `SITE_URL`.
-3. Protect `main`, so changes arrive by pull request with green checks.
+3. Set the repository variable `DEPLOY_READY` to `yes`. Until then the deploy job is skipped.
+4. Protect `main`, so changes arrive by pull request with green checks.
 
 A push to `main` goes to staging. Production waits for your click. To go back: `deploy.sh --rollback /home/USER/shop`.
 
