@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 use DropSafe\App;
 use DropSafe\Core\Migrator;
+use DropSafe\Service\ContentIdeas;
 use DropSafe\Service\Preflight;
 
 require __DIR__ . '/../vendor/autoload.php';
@@ -63,11 +64,27 @@ switch ($command) {
             $app->emails->brief($app->config->get('OWNER_EMAIL'), $text);
         }
         break;
-    case 'amazon':
-        if (!$app->amazon->isLive()) {
-            exit("Amazon keys are not set, so nothing was synced.\n");
+    case 'markets':
+        foreach ($app->markets as $name => $market) {
+            if (!$market->isLive()) {
+                echo "$name: no keys, skipped.\n";
+                continue;
+            }
+            try { // one marketplace being down must not stop the other
+                echo "$name: " . json_encode($app->marketSync->run($market)) . "\n";
+            } catch (\RuntimeException $e) {
+                echo "$name: failed, {$e->getMessage()}\n";
+            }
         }
-        echo json_encode($app->amazonSync->run()) . "\n";
+        break;
+    case 'parcels':
+        echo $app->orders->checkQuietParcels($app->courier) . " parcels had news.\n";
+        break;
+    case 'campaigns':
+        echo $app->campaigns->winBack() . " win-back messages queued.\n";
+        break;
+    case 'content':
+        echo json_encode((new ContentIdeas($app->db, $app->url))->all(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n";
         break;
     case 'cleanup':
         // Keep personal data only as long as it has a job to do.
@@ -117,6 +134,6 @@ switch ($command) {
         break;
     default:
         echo "Setup:     key, migrate [--fresh], seed [--demo], admin <email> [owner|staff], preflight\n";
-        echo "Cron:      work, expire, agent [--mail], amazon, cleanup\n";
+        echo "Cron:      work, expire, agent [--mail], markets, parcels, campaigns, content, cleanup\n";
         echo "Reports:   import-ga4 <csv>, reconcile, race\n";
 }

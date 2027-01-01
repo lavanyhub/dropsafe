@@ -51,7 +51,7 @@ No Razorpay keys? The payment page becomes a simulator. It signs its messages li
 
 | Check | Result |
 |---|---|
-| Tests | 38 pass, including 40 processes racing for 2 bags |
+| Tests | 54 pass, including 40 processes racing for 2 bags |
 | `scripts/security_check.py` | 34 attacks and checks on the running shop, none got through |
 | Lighthouse, mobile, home page | 99 performance, 100 accessibility, 100 best practices, 100 SEO |
 | Lighthouse, mobile, product page | 99, 100, 100, 100 |
@@ -70,9 +70,12 @@ Speed numbers are lab runs on localhost. The shop also records LCP, INP and CLS 
 | Control room | Live sales, days of stock left, funnel, tracking gap, orders, products, discounts, reviews, redirects, security log |
 | Checkout | Payment opens on the page, counts down the hold, recovers from a failed payment, and moves on by itself when the bank confirms |
 | After buying | Signed tracking link, COD confirmation, cancel and refund, verified reviews |
-| Messages | Email and WhatsApp for eight moments. Marketing only with permission, with one-click unsubscribe |
-| Couriers | Compares rates, picks the cheapest good one, checks the PIN code, handles failed deliveries and returns |
-| Amazon | Imports orders and sends stock back, so both channels sell from one pool |
+| Messages | Email and WhatsApp for every step of an order. Newsletter with a confirm step, welcome, unpaid bag and win-back messages. Marketing only with permission, with one-click unsubscribe |
+| Couriers | Compares rates, picks the cheapest good one, reads Shiprocket's own status numbers, ignores repeats, and looks up parcels that went quiet. After a failed delivery the customer picks a new day |
+| Returns and refunds | Request, door pickup, inspection, refund. Part refunds too. Good units go back on sale, damaged ones do not. The database itself refuses to pay back more than was paid |
+| Catalogue | Category pages, full-text search, filters by colour, price and stock |
+| Amazon and Flipkart | Import orders and send stock back, so every channel sells from one pool |
+| Content calendar | Post ideas made from today's real stock, sales and reviews, sent to Notion by a Node script |
 | Tracking | Consent first. Then GA4, Meta pixel and server events with one shared id. Sales the browser missed are reported by the server |
 | A/B tests | One on the product page, one in checkout, with a significance check |
 
@@ -98,12 +101,12 @@ It never receives a name, phone, email or address. Kinds of action come from a f
 - `.github/workflows/`: tests, security attack, library audit, secret scan, staging, production with approval, uptime
 - `scripts/backup.sh` and `scripts/restore_test.sh`: encrypted nightly, proven weekly
 
-[docs/GO_LIVE.md](docs/GO_LIVE.md) lists every step.
+[docs/GO_LIVE.md](docs/GO_LIVE.md) lists every step. [docs/JD_MAP.md](docs/JD_MAP.md) shows where each skill is.
 
 ## What is not proven yet
 
-- Razorpay, Shiprocket, WhatsApp, Meta and Google have not been run against live accounts. Everything around them is tested.
-- The Claude and Amazon clients, and email over SMTP, ran against local stand-ins (`tests/fakes/run.sh`), not the real services.
+- Razorpay, WhatsApp, Meta and Google have not been run against live accounts. Everything around them is tested.
+- The Claude, Amazon, Flipkart, Shiprocket and Notion clients, and email over SMTP, ran against local stand-ins (`tests/fakes/run.sh`), not the real services.
 - The Docker image and GitHub workflows were checked for syntax, but not run.
 - The Tag Manager file has not been imported into a live account.
 - COD risk weights are guesses until there are real returns to tune them with.
