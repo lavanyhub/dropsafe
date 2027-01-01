@@ -1,0 +1,2 @@
+# The published example secret from RFC 6238, used to test two-step codes. It protects nothing.
+4979e58434575830ab1a476d00e4d320e8280a0b:tests/Unit/SafetyTest.php:generic-api-key:22
