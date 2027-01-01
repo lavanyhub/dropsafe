@@ -44,42 +44,70 @@ No Razorpay keys? The payment page becomes a simulator. It signs its messages li
 | The same webhook arrives twice | Row lock plus payment id: the second one changes nothing | `Orders::markPaid` |
 | Money arrives after the hold ended | Wins the stock back if it can, otherwise refunds | `Orders::markPaid` |
 | COD parcels refused at the door | Scores each order with plain rules. Risky ones wait for a WhatsApp yes | `src/Service/RtoRisk.php` |
-| Meta counts a sale twice, or never | Browser and server events share one id. The server event retries until sent | `MetaCapi`, `Outbox` |
+| Meta counts a sale twice, or never | The browser pixel and the server event share one id. The server event retries | `app.js`, `MetaCapi`, `Outbox` |
 | GA4 and the shop disagree | `bin/console reconcile` lists every missing order against a 5% target | `src/Service/Reconciler.php` |
 
-## Measured, on my machine
+## Measured
 
 | Check | Result |
 |---|---|
-| Tests | 22 pass, including 40 processes racing for 2 bags |
+| Tests | 38 pass, including 40 processes racing for 2 bags |
+| `scripts/security_check.py` | 34 attacks and checks on the running shop, none got through |
 | Lighthouse, mobile, home page | 99 performance, 100 accessibility, 100 best practices, 100 SEO |
-| Lighthouse, mobile, product page | 96, 100, 100, 100 |
-| LCP, home and product page | 2.0 s and 1.8 s (target 2.5 s) |
-| CLS | 0 |
+| Lighthouse, mobile, product page | 99, 100, 100, 100 |
+| LCP, home and product page | 2.2 s and 1.9 s (limit 2.5 s). CLS is 0 |
+| Slowest admin query at 200,000 orders | 72.8 ms before, 0.1 ms after. See [docs/QUERIES.md](docs/QUERIES.md) |
+| Encrypted backup | Restored into a scratch database, row counts match |
+| A broken release | The health check failed and the site went back by itself |
 | PSR-12 | 0 errors |
 
-These are lab numbers on localhost. INP needs real visitors, so it is not claimed here.
+Speed numbers are lab runs on localhost. The shop also records LCP, INP and CLS from real visits, in the control room.
+
+## The rest of the shop
+
+| Area | What is there |
+|---|---|
+| Control room | Live sales, days of stock left, funnel, tracking gap, orders, products, discounts, reviews, redirects, security log |
+| Checkout | Payment opens on the page, counts down the hold, recovers from a failed payment, and moves on by itself when the bank confirms |
+| After buying | Signed tracking link, COD confirmation, cancel and refund, verified reviews |
+| Messages | Email and WhatsApp for eight moments. Marketing only with permission, with one-click unsubscribe |
+| Couriers | Compares rates, picks the cheapest good one, checks the PIN code, handles failed deliveries and returns |
+| Amazon | Imports orders and sends stock back, so both channels sell from one pool |
+| Tracking | Consent first. Then GA4, Meta pixel and server events with one shared id. Sales the browser missed are reported by the server |
+| A/B tests | One on the product page, one in checkout, with a significance check |
+
+## The operations agent
+
+Every morning it reads sales, stock, stuck orders, tracking and speed, then suggests up to eight actions. **It cannot act.** A person approves each one, the shop checks it again, and the log keeps who decided.
+
+It never receives a name, phone, email or address. Kinds of action come from a fixed list of five, and every target is checked against the database, so an invented one is refused. With a Claude API key it reasons over the numbers. Without one, or when the API is down, fixed rules take over.
 
 ## Security
 
-Prepared statements only, output escaping in every template, CSRF tokens, Argon2id passwords, rate limits on login and all form posts, strict session cookies, a nonce-based content security policy, and CSV exports that cannot run as Excel formulas. HSTS switches on when `APP_URL` is https.
+- Prepared statements only, and output escaped in every template
+- CSRF tokens, Argon2id passwords, and two-step sign-in that production requires
+- Guessing is limited by address and by account
+- Inline code runs only if its exact hash is on the list
+- Uploaded pictures are redrawn, never stored as sent
+- Production refuses to start without its own key, never falls back to pretend payments, and refuses commands that erase data
 
-## Jobs to schedule
+## Jobs, releases and backups
 
-```
-* * * * *  php /app/bin/console work
-* * * * *  php /app/bin/console expire
-15 2 * * * /app/scripts/backup.sh
-0 * * * *  python3 /app/scripts/sheets_sync.py
-```
+- `infra/crontab.txt`: every scheduled job
+- `scripts/deploy.sh`: instant switch, health check, automatic and manual rollback
+- `.github/workflows/`: tests, security attack, library audit, secret scan, staging, production with approval, uptime
+- `scripts/backup.sh` and `scripts/restore_test.sh`: encrypted nightly, proven weekly
+
+[docs/GO_LIVE.md](docs/GO_LIVE.md) lists every step.
 
 ## What is not proven yet
 
-- Razorpay, Shiprocket, WhatsApp and Meta clients are written from their API formats but have not been run against live accounts. Only the simulator path is tested.
-- Docker and the GitHub Actions file have not been run yet. Local tests ran on MariaDB 10.11 with PHPUnit 9.6.
-- The COD risk weights are guesses. They need real delivered and returned orders to tune.
-- A COD order confirmed later by WhatsApp never returns to the thank-you page, so GA4 misses it. The fix is the GA4 Measurement Protocol, sent from the outbox.
+- Razorpay, Shiprocket, WhatsApp, Meta and Google have not been run against live accounts. Everything around them is tested.
+- The Claude and Amazon clients, and email over SMTP, ran against local stand-ins (`tests/fakes/run.sh`), not the real services.
+- The Docker image and GitHub workflows were checked for syntax, but not run.
+- The Tag Manager file has not been imported into a live account.
+- COD risk weights are guesses until there are real returns to tune them with.
+
+Font: Archivo, SIL Open Font License. Email: PHPMailer, LGPL 2.1.
 
 Nomara is a fictional brand. The product pictures are 3D models made for this project.
-
-Font: Archivo, SIL Open Font License.
