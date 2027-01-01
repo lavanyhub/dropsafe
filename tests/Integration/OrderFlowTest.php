@@ -141,14 +141,18 @@ final class OrderFlowTest extends TestCase
         self::assertSame('confirmed', $this->status($order));
     }
 
-    public function testThirdFailedDeliveryBringsTheUnitBackToStock(): void
+    public function testStockComesBackOnlyWhenTheParcelDoes(): void
     {
         $order = $this->place('cod');
         $this->app->orders->ship((int) $order['id'], 'AWB1', 'Test');
         self::assertSame(['stock' => 1, 'reserved' => 0], $this->counters());
-        self::assertSame('ndr', $this->app->orders->courierUpdate('AWB1', 'ndr'));
-        self::assertSame('ndr', $this->app->orders->courierUpdate('AWB1', 'ndr'));
-        self::assertSame('rto', $this->app->orders->courierUpdate('AWB1', 'ndr'));
+        self::assertSame('ndr', $this->app->orders->courierUpdate('AWB1', 'ndr', '21 10:00'));
+        self::assertSame('repeat', $this->app->orders->courierUpdate('AWB1', 'ndr', '21 10:00'), 'The same news twice is one failed attempt');
+        self::assertSame(1, (int) $this->app->db->value('SELECT ndr_attempts FROM shipments'));
+        self::assertSame('returning', $this->app->orders->courierUpdate('AWB1', 'returning'));
+        self::assertSame('ignored', $this->app->orders->courierUpdate('AWB1', 'in_transit'), 'Late news must not turn it around');
+        self::assertSame(1, $this->counters()['stock'], 'Still on a truck, so not for sale');
+        self::assertSame('rto', $this->app->orders->courierUpdate('AWB1', 'rto'));
         self::assertSame('ignored', $this->app->orders->courierUpdate('AWB1', 'delivered'));
         self::assertSame(['stock' => 2, 'reserved' => 0], $this->counters());
     }
