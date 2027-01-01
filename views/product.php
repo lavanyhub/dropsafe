@@ -17,8 +17,9 @@ if ($rating['count'] > 0) {
     $schema['aggregateRating'] = ['@type' => 'AggregateRating', 'ratingValue' => $rating['average'], 'reviewCount' => $rating['count']];
 }
 $crumbs = ['@context' => 'https://schema.org', '@type' => 'BreadcrumbList', 'itemListElement' => [
-    ['@type' => 'ListItem', 'position' => 1, 'name' => 'Shop', 'item' => "$baseUrl/"],
-    ['@type' => 'ListItem', 'position' => 2, 'name' => $product['name'], 'item' => "$baseUrl/p/{$product['slug']}"]]];
+    ['@type' => 'ListItem', 'position' => 1, 'name' => 'Shop', 'item' => "$baseUrl/bags"],
+    ['@type' => 'ListItem', 'position' => 2, 'name' => $product['category'], 'item' => $baseUrl . ($shelf = '/bags/' . \DropSafe\Service\Catalogue::slug($product['category']))],
+    ['@type' => 'ListItem', 'position' => 3, 'name' => $product['name'], 'item' => "$baseUrl/p/{$product['slug']}"]]];
 ?>
 <script type="application/ld+json"><?= View::js($schema) ?></script>
 <script type="application/ld+json"><?= View::js($crumbs) ?></script>
@@ -33,7 +34,7 @@ $shots = array_filter([$variant['image'], "{$variant['image']}-front", "{$varian
     <?php if (count($shots) > 1) : ?><div class="pips" data-pips><?php foreach (array_values($shots) as $i => $_) : ?><button aria-label="Picture <?= $i + 1 ?>" <?= $i === 0 ? 'aria-current="true"' : '' ?>></button><?php endforeach ?></div><?php endif ?>
   </div>
   <div>
-    <a href="/#bags" class="text-sm underline underline-offset-4 inline-block py-3"><?= View::e($product['category']) ?></a>
+    <a href="<?= View::e($shelf) ?>" class="text-sm underline underline-offset-4 inline-block py-3"><?= View::e($product['category']) ?></a>
     <h1 class="wide text-4xl lg:text-5xl leading-none mt-1"><?= View::e($product['name']) ?></h1>
     <?php if ($rating['count'] > 0) : ?><p class="mt-3"><a href="#reviews" class="underline underline-offset-4"><?= number_format($rating['average'], 1) ?> out of 5 from <?= $rating['count'] ?> <?= $rating['count'] === 1 ? 'buyer' : 'buyers' ?></a></p><?php endif ?>
     <p class="text-2xl font-bold mt-4 tabular-nums"><?= View::inr((int) $variant['price']) ?> <span class="text-sm font-normal text-ink/75">including GST</span></p>

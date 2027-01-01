@@ -12,7 +12,6 @@ use DropSafe\Core\Cache;
  */
 final class Courier
 {
-    private const API = 'https://apiv2.shiprocket.in/v1/external';
     /** First PIN digits by zone, seen from a Hyderabad warehouse. Rates in paise for the first and each extra 500 g. */
     private const ZONES = [
         ['name' => 'local', 'pins' => ['500', '501'], 'first' => 3800, 'next' => 1800, 'days' => [1, 2]],
@@ -28,6 +27,9 @@ final class Courier
         private readonly string $password,
         private readonly string $pickupPin,
         private readonly Cache $cache,
+        /** @var array{name?:string,phone?:string,address?:string,city?:string,state?:string} where returns go */
+        private readonly array $warehouse = [],
+        private readonly string $api = 'https://apiv2.shiprocket.in/v1/external',
     ) {
     }
 
@@ -86,26 +88,100 @@ final class Courier
         if (!$this->isLive()) {
             return $result + ['awb' => 'SIM' . strtoupper(bin2hex(random_bytes(5)))];
         }
+        if ($order['city'] === '' || $order['state'] === '') {
+            throw new \RuntimeException('The courier needs a city and a state for this order.');
+        }
         $created = $this->call('POST', '/orders/create/adhoc', [
             'order_id' => $order['public_id'], 'order_date' => $order['created_at'], 'pickup_location' => 'Primary',
             'billing_customer_name' => $order['name'], 'billing_last_name' => '', 'billing_address' => $order['address'],
-            'billing_city' => '', 'billing_pincode' => $order['pincode'], 'billing_state' => '', 'billing_country' => 'India',
+            'billing_city' => $order['city'], 'billing_pincode' => $order['pincode'], 'billing_state' => $order['state'], 'billing_country' => 'India',
             'billing_email' => $order['email'], 'billing_phone' => $order['phone'], 'shipping_is_billing' => true,
-            'order_items' => array_map(static fn (array $l): array => [
-                'name' => $l['name'], 'sku' => $l['sku'], 'units' => (int) $l['qty'],
-                'selling_price' => $l['unit_price'] / 100,
-            ], $lines),
+            'order_items' => self::goods($lines),
             'payment_method' => $cod ? 'COD' : 'Prepaid', 'sub_total' => $order['total'] / 100,
-            'length' => 45, 'breadth' => 32, 'height' => 16, 'weight' => $weightG / 1000,
-        ]);
-        $awb = $this->call('POST', '/courier/assign/awb', [
-            'shipment_id' => $created['shipment_id'] ?? throw new \RuntimeException('Shiprocket did not create the parcel.'),
-            'courier_id' => $pick['id'],
-        ]);
+        ] + self::box($weightG));
+        return $result + ['awb' => $this->assign($created, (int) $pick['id'])];
+    }
 
-        return $result + [
-            'awb' => (string) ($awb['response']['data']['awb_code'] ?? throw new \RuntimeException('No AWB returned.')),
-        ];
+    /** Collects a parcel from the customer and brings it to our warehouse.
+     *  @param array<string,mixed> $order
+     *  @param list<array<string,mixed>> $lines only the returned units
+     *  @return array{awb:string,courier:string} */
+    public function bookReturn(array $order, array $lines, int $weightG, int $returnId): array
+    {
+        if (!$this->isLive()) {
+            return ['awb' => 'SIMR' . strtoupper(bin2hex(random_bytes(5))), 'courier' => 'Surface Saver'];
+        }
+        foreach (['name', 'phone', 'address', 'city', 'state'] as $field) {
+            if (($this->warehouse[$field] ?? '') === '') {
+                throw new \RuntimeException('Add the warehouse address to .env before booking return pickups.');
+            }
+        }
+        $created = $this->call('POST', '/orders/create/return', [
+            'order_id' => "R$returnId-{$order['public_id']}", 'order_date' => gmdate('Y-m-d'),
+            'pickup_customer_name' => $order['name'], 'pickup_address' => $order['address'], 'pickup_city' => $order['city'],
+            'pickup_state' => $order['state'], 'pickup_country' => 'India', 'pickup_pincode' => $order['pincode'],
+            'pickup_email' => $order['email'], 'pickup_phone' => $order['phone'],
+            'shipping_customer_name' => $this->warehouse['name'], 'shipping_address' => $this->warehouse['address'],
+            'shipping_city' => $this->warehouse['city'], 'shipping_state' => $this->warehouse['state'], 'shipping_country' => 'India',
+            'shipping_pincode' => $this->pickupPin, 'shipping_phone' => $this->warehouse['phone'],
+            'order_items' => self::goods($lines), 'payment_method' => 'Prepaid',
+            'sub_total' => array_sum(array_map(static fn (array $l): float => $l['unit_price'] * $l['qty'] / 100, $lines)),
+        ] + self::box($weightG));
+
+        return ['awb' => $this->assign($created, null), 'courier' => 'Return pickup'];
+    }
+
+    /** Failed delivery: ask for another attempt. The PIN code cannot be changed this way. */
+    public function reattempt(string $awb, string $date, string $phone, string $note): void
+    {
+        if ($this->isLive()) {
+            $this->call('POST', '/ndr/' . rawurlencode($awb) . '/action', array_filter([
+                'action' => 're-attempt', 'comments' => mb_substr($note, 0, 200), 'deferred_date' => $date, 'phone' => $phone,
+            ]));
+        }
+    }
+
+    /** Where is it now? Null when the courier has nothing we act on. */
+    public function track(string $awb): ?string
+    {
+        if (!$this->isLive()) {
+            return null;
+        }
+        $reply = $this->call('GET', '/courier/track/awb/' . rawurlencode($awb), []);
+
+        return ShiprocketStatus::state((int) ($reply['tracking_data']['shipment_status'] ?? 0));
+    }
+
+    /** @param array<string,mixed> $created */
+    private function assign(array $created, ?int $courierId): string
+    {
+        $shipment = $created['shipment_id'] ?? throw new \RuntimeException('Shiprocket did not create the parcel.');
+        $reply = $this->call('POST', '/courier/assign/awb', ['shipment_id' => $shipment]
+            + ($courierId === null ? ['is_return' => 1] : ['courier_id' => $courierId]));
+        $awb = (string) ($reply['response']['data']['awb_code'] ?? throw new \RuntimeException('No AWB returned.'));
+        try {
+            $this->call('POST', '/courier/generate/pickup', ['shipment_id' => [$shipment]]);
+        } catch (\RuntimeException $e) {
+            // The parcel exists and has its number. Losing that would book and pay for a second one.
+            error_log("Pickup for $awb must be asked for by hand: " . $e->getMessage());
+        }
+
+        return $awb;
+    }
+
+    /** @param list<array<string,mixed>> $lines
+     *  @return list<array<string,mixed>> */
+    private static function goods(array $lines): array
+    {
+        return array_map(static fn (array $l): array => [
+            'name' => $l['name'], 'sku' => $l['sku'], 'units' => (int) $l['qty'], 'selling_price' => $l['unit_price'] / 100,
+        ], $lines);
+    }
+
+    /** @return array<string,int|float> */
+    private static function box(int $weightG): array
+    {
+        return ['length' => 45, 'breadth' => 32, 'height' => 16, 'weight' => $weightG / 1000];
     }
 
     /** @return list<array<string,mixed>> */
@@ -155,11 +231,11 @@ final class Courier
     private function call(string $verb, string $path, array $data): array
     {
         $token = $this->cache->remember('shiprocket_token', 8 * 86400, fn (): string => (string) (Http::post(
-            self::API . '/auth/login',
+            $this->api . '/auth/login',
             ['email' => $this->email, 'password' => $this->password]
         )['token'] ?? throw new \RuntimeException('Shiprocket sign-in failed.')));
         $headers = ["Authorization: Bearer $token"];
 
-        return $verb === 'GET' ? Http::get(self::API . $path, $data, $headers) : Http::post(self::API . $path, $data, $headers);
+        return $verb === 'GET' ? Http::get($this->api . $path, $data, $headers) : Http::post($this->api . $path, $data, $headers);
     }
 }

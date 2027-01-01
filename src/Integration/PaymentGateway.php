@@ -12,7 +12,8 @@ interface PaymentGateway
      *  @return array{id:string,url:string} */
     public function createLink(array $order, string $returnUrl): array;
 
-    public function refund(string $paymentId, int $paise): void;
+    /** @param string $key the same key must always mean the same refund */
+    public function refund(string $paymentId, int $paise, string $key): void;
 
     public function secret(): string;
 

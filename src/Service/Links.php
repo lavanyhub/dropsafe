@@ -33,6 +33,13 @@ final class Links
         return "$this->baseUrl/unsubscribe?e=$data&k=" . $this->sign('stop', $email);
     }
 
+    public function join(string $email): string
+    {
+        $data = rtrim(strtr(base64_encode($email), '+/', '-_'), '=');
+
+        return "$this->baseUrl/join?e=$data&k=" . $this->sign('join', $email);
+    }
+
     public function valid(string $purpose, string $subject, string $given): bool
     {
         return hash_equals($this->sign($purpose, $subject), $given);

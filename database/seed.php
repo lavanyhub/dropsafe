@@ -54,9 +54,11 @@ if (in_array('--demo', $argv, true)) {
     $sources = [['instagram', 'paid'], ['instagram', 'paid'], ['google', 'cpc'], ['google', 'organic'], ['whatsapp', 'crm'], [null, null]];
     $names = ['Asha Rao', 'Imran Khan', 'Neha Gupta', 'Karthik Reddy', 'Meera Nair', 'Dev Patel', 'Sana Shaikh', 'Arjun Das'];
     $pins = ['500081', '560038', '110016', '400053', '600042', '700091', '781001', '302015'];
+    $cities = ['Hyderabad', 'Bengaluru', 'New Delhi', 'Mumbai', 'Chennai', 'Kolkata', 'Guwahati', 'Jaipur'];
     $words = [5 => 'The zip really does open all the way. My 15.6 inch laptop fits with the charger.', 4 => 'Good bag, survived a wet week on the metro. I wish it came with a chest strap.', 3 => 'Nice fabric but the side pocket is tight for my big bottle.'];
     $total = 1400;
     $placed = 0;
+    $returns = 0;
     for ($i = 0; $i < $total; $i++) {
         $visitor = substr(md5("v$i"), 0, 16);
         $ago = (int) round((1 - ($i / $total) ** 0.62) * 29 * 1440) + mt_rand(0, 300); // more orders in recent days
@@ -78,7 +80,7 @@ if (in_array('--demo', $argv, true)) {
                 [(int) $ids[min(count($ids) - 1, (int) abs(mt_rand(-5, 6)))] => mt_rand(1, 12) === 1 ? 2 : 1],
                 ['name' => $names[mt_rand(0, 7)], 'email' => "shopper$i@example.com", 'phone' => '9' . sprintf('%09d', $i * 7919),
                     'address' => mt_rand(1, 100) <= 15 ? 'near bus stand' : mt_rand(1, 400) . ', Lake View Road, Ward ' . mt_rand(1, 60),
-                    'pincode' => $pin],
+                    'city' => $cities[array_search($pin, $pins, true)], 'state' => \DropSafe\Service\India::stateFor($pin), 'pincode' => $pin],
                 $cod ? 'cod' : 'prepaid',
                 !$cod && mt_rand(0, 1) ? 'PREPAID5' : null,
                 ['utm_source' => $source, 'utm_medium' => $medium, 'utm_campaign' => $source ? 'new_year_drop' : null,
@@ -103,6 +105,18 @@ if (in_array('--demo', $argv, true)) {
             if ($ago > 8000) {
                 $bad = $cod && mt_rand(1, 100) <= ($order['rto_score'] >= 40 ? 55 : 14);
                 $app->orders->courierUpdate($awb, $bad ? 'rto' : 'delivered');
+                if (!$bad && $returns < 5 && mt_rand(1, 14) === 1) { // a few people change their mind
+                    $ask = $app->returns->request($id, $app->orders->items($id), ['size', 'changed_mind', 'damaged'][$returns % 3], '', $cod ? 'sample@upi' : '');
+                    if ($returns > 0) {
+                        $app->returns->approve($ask, $app->courier);
+                    }
+                    if ($returns > 2) {
+                        $app->returns->settle($ask, $app->orders->items($id), $cod ? 'UPI-SAMPLE' : '');
+                    } elseif ($returns > 1) {
+                        $app->returns->courierUpdate((string) $app->returns->byId($ask)['awb'], 'delivered');
+                    }
+                    $returns++;
+                }
                 if (!$bad && mt_rand(1, 9) === 1) {
                     $stars = [5, 5, 4, 4, 3][mt_rand(0, 4)];
                     $app->db->run('INSERT INTO reviews (product_id, order_id, rating, body, name, status)
@@ -114,7 +128,7 @@ if (in_array('--demo', $argv, true)) {
             }
         }
         $app->db->run('UPDATE orders SET created_at = created_at - INTERVAL ? MINUTE, confirmed_at = confirmed_at - INTERVAL ? MINUTE,
-            reserved_until = reserved_until - INTERVAL ? MINUTE WHERE id = ?', [$ago, $ago, $ago, $id]);
+            reserved_until = reserved_until - INTERVAL ? MINUTE, delivered_at = delivered_at - INTERVAL ? MINUTE WHERE id = ?', [$ago, $ago, $ago, max(0, $ago - 5760), $id]);
         $placed++;
     }
     $app->orders->expireHolds();

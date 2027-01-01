@@ -23,7 +23,7 @@ final class Orders
 
     /**
      * @param array<int,int> $items variant id => qty
-     * @param array<string,string> $buyer validated name, email, phone, address, pincode
+     * @param array<string,string> $buyer validated name, email, phone, address, city, state, pincode
      * @param array<string,mixed> $context utm_*, visitor, consent, tracking ids and the idempotency key
      * @return array<string,mixed> the order row
      */
@@ -73,15 +73,15 @@ final class Orders
             };
             $hold = $method === 'prepaid' ? $this->holdMinutes : 24 * 60;
             $this->db->run(
-                'INSERT INTO orders (public_id, status, payment_method, name, email, phone, address, pincode, subtotal,
-                 discount, shipping, total, coupon_code, reserved_until, rto_score, rto_reasons, utm_source, utm_medium,
+                'INSERT INTO orders (public_id, status, payment_method, name, email, phone, address, city, state,
+                 pincode, subtotal, discount, shipping, total, coupon_code, reserved_until, rto_score, rto_reasons, utm_source, utm_medium,
                  utm_campaign, visitor_id, confirmed_at, idempotency_key, consent, marketing_ok, ga_client_id, fbp, fbc,
                  ip, user_agent)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?, IF(?, NULL, UTC_TIMESTAMP() + INTERVAL ? MINUTE), ?,?,?,?,?,?,
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, IF(?, NULL, UTC_TIMESTAMP() + INTERVAL ? MINUTE), ?,?,?,?,?,?,
                  IF(?, UTC_TIMESTAMP(), NULL), ?,?,?,?,?,?,?,?)',
                 [
                     bin2hex(random_bytes(8)), $status, $method, $buyer['name'], $buyer['email'], $buyer['phone'],
-                    $buyer['address'], $buyer['pincode'], $quote['subtotal'], $quote['discount'], $quote['shipping'],
+                    $buyer['address'], $buyer['city'] ?? '', $buyer['state'] ?? '', $buyer['pincode'], $quote['subtotal'], $quote['discount'], $quote['shipping'],
                     $quote['total'], $coupon['code'] ?? null, (int) ($status === 'confirmed'), $hold, $risk['score'],
                     json_encode($risk['reasons']), $context['utm_source'] ?? null, $context['utm_medium'] ?? null,
                     $context['utm_campaign'] ?? null, $context['visitor'] ?? '', (int) ($status === 'confirmed'),
@@ -257,7 +257,7 @@ final class Orders
             $status = $paid ? 'refund_due' : 'cancelled';
             $this->db->run('UPDATE orders SET status = ?, reserved_until = NULL WHERE id = ?', [$status, $id]);
             if ($paid) {
-                $this->refund($id, (string) $order['gateway_payment_id'], (int) $order['total'], 'cancelled before dispatch');
+                $this->giveBack($order, (int) $order['total'] - (int) $order['refunded'], 'cancelled before dispatch');
             }
             $this->message($id, 'cancelled');
 
@@ -270,9 +270,9 @@ final class Orders
      *
      * @param array<string,int> $skus
      */
-    public function importMarketplace(string $externalId, array $skus, int $total): string
+    public function importMarketplace(string $externalId, array $skus, int $total, string $channel = 'amazon'): string
     {
-        return $this->db->transaction(function () use ($externalId, $skus, $total): string {
+        return $this->db->transaction(function () use ($externalId, $skus, $total, $channel): string {
             if ($this->db->value('SELECT 1 FROM orders WHERE external_id = ?', [$externalId])) {
                 return 'known';
             }
@@ -290,8 +290,8 @@ final class Orders
             $this->db->run(
                 "INSERT INTO orders (public_id, status, payment_method, name, email, phone, address, pincode, subtotal, total,
                  channel, external_id, confirmed_at)
-                 VALUES (?, 'confirmed', 'prepaid', 'Amazon customer', '', '', '', '', ?, ?, 'amazon', ?, UTC_TIMESTAMP())",
-                [bin2hex(random_bytes(8)), $total, $total, $externalId]
+                 VALUES (?, 'confirmed', 'prepaid', ?, '', '', '', '', ?, ?, ?, ?, UTC_TIMESTAMP())",
+                [bin2hex(random_bytes(8)), ucfirst($channel) . ' customer', $total, $total, $channel, $externalId]
             );
             $id = (int) $this->db->pdo->lastInsertId();
             $this->stock->reserve($items, $id);
@@ -304,6 +304,21 @@ final class Orders
             }
 
             return 'imported';
+        });
+    }
+
+    /** The marketplace collected the parcel, so the units have left the building. */
+    public function marketplaceShipped(string $externalId): bool
+    {
+        return $this->db->transaction(function () use ($externalId): bool {
+            $order = $this->db->one('SELECT id, status FROM orders WHERE external_id = ? FOR UPDATE', [$externalId]);
+            if (($order['status'] ?? '') !== 'confirmed') {
+                return false;
+            }
+            $this->stock->commit($this->items((int) $order['id']), (int) $order['id']);
+            $this->db->run("UPDATE orders SET status = 'shipped' WHERE id = ?", [$order['id']]);
+
+            return true;
         });
     }
 
@@ -388,34 +403,147 @@ final class Orders
         }
     }
 
-    /** Courier status updates. The third failed attempt means the parcel is coming back. */
-    public function courierUpdate(string $awb, string $state): string
+    /**
+     * Courier status updates. The same news can arrive twice or in the wrong order, so each one is used once,
+     * and a parcel that reached its end never moves again.
+     *
+     * @param string $eventId the courier's own time stamp for this news, or an empty string when there is none
+     */
+    public function courierUpdate(string $awb, string $state, string $eventId = ''): string
     {
-        return $this->db->transaction(function () use ($awb, $state): string {
+        return $this->db->transaction(function () use ($awb, $state, $eventId): string {
             $row = $this->db->one('SELECT * FROM shipments WHERE awb = ? FOR UPDATE', [$awb]);
             if ($row === null || in_array($row['state'], ['delivered', 'rto'], true)) {
                 return 'ignored';
             }
+            if ($eventId !== '' && !$this->firstTime("courier:$awb:$state:$eventId")) {
+                return 'repeat';
+            }
+            // A parcel on its way back can only arrive or get lost. Late news about the trip out is dropped.
+            $backwards = $row['state'] === 'returning' && in_array($state, ['in_transit', 'out_for_delivery', 'ndr'], true);
+            if ($backwards || ($state === $row['state'] && $state !== 'ndr')) {
+                return 'ignored';
+            }
             $id = (int) $row['order_id'];
             $tries = (int) $row['ndr_attempts'] + (int) ($state === 'ndr');
-            $final = $state === 'ndr' && $tries >= 3 ? 'rto' : $state;
-            $this->db->run(
-                'UPDATE shipments SET state = ?, ndr_attempts = ? WHERE order_id = ?',
-                [$final, $tries, $id]
-            );
-            $this->event($id, $final, $state === 'ndr' ? "Delivery attempt $tries failed" : '');
-            if ($final === 'ndr') {
+            $this->db->run('UPDATE shipments SET state = ?, ndr_attempts = ?, retry_on = NULL WHERE order_id = ?', [$state, $tries, $id]);
+            $this->event($id, $state, $state === 'ndr' ? "Delivery attempt $tries failed" : '');
+            if ($state === 'ndr') {
                 $this->message($id, 'delivery_missed', (string) $tries);
-            } elseif ($final === 'delivered') {
-                $this->db->run("UPDATE orders SET status = 'delivered' WHERE id = ?", [$id]);
+            } elseif ($state === 'delivered') {
+                $this->db->run("UPDATE orders SET status = 'delivered', delivered_at = UTC_TIMESTAMP() WHERE id = ?", [$id]);
                 $this->message($id, 'review_request');
-            } elseif ($final === 'rto') {
+            } elseif ($state === 'rto') {
                 $this->db->run("UPDATE orders SET status = 'rto' WHERE id = ?", [$id]);
                 $this->stock->restock($this->items($id), $id);
+                $order = $this->byId($id);
+                if ($order['gateway_payment_id'] !== null) {
+                    $this->giveBack($order, (int) $order['total'] - (int) $order['refunded'], 'parcel came back undelivered');
+                }
             }
 
-            return $final;
+            return $state;
         });
+    }
+
+    /** Asks the courier to try again on a day the customer picked. Empty string means it worked. */
+    public function retryDelivery(int $id, string $date, string $phone, string $note, Courier $courier): string
+    {
+        $row = $this->db->one('SELECT * FROM shipments WHERE order_id = ?', [$id]);
+        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date, new \DateTimeZone('Asia/Kolkata'));
+        $today = new \DateTimeImmutable('today', new \DateTimeZone('Asia/Kolkata'));
+        if ($row === null || $row['state'] !== 'ndr') {
+            return 'This parcel is not waiting for a new attempt.';
+        }
+        if ($row['retry_on'] !== null) {
+            return 'A new attempt is already booked.';
+        }
+        if ($day === false || $day <= $today || $day > $today->modify('+4 days') || $day->format('N') === '7') {
+            return 'Pick one of the next four days, except Sunday.';
+        }
+        if ($phone !== '' && preg_match('/^[6-9]\d{9}$/', $phone) !== 1) {
+            return 'Please enter a 10-digit Indian mobile number.';
+        }
+        // Claim the day first, so two clicks make one request. Give it back if the courier says no.
+        $claimed = $this->db->run(
+            "UPDATE shipments SET retry_on = ? WHERE order_id = ? AND state = 'ndr' AND retry_on IS NULL",
+            [$date, $id]
+        )->rowCount();
+        if ($claimed !== 1) {
+            return 'A new attempt is already booked.';
+        }
+        try {
+            $courier->reattempt((string) $row['awb'], $date, $phone, $note !== '' ? $note : 'Customer asked for a new attempt');
+        } catch (\RuntimeException $e) {
+            error_log('New attempt: ' . $e->getMessage());
+            $this->db->run('UPDATE shipments SET retry_on = NULL WHERE order_id = ?', [$id]);
+
+            return 'The courier did not accept this. Please try again in an hour.';
+        }
+        $this->event($id, 'retry', 'New attempt asked for on ' . $day->format('j M'));
+
+        return '';
+    }
+
+    /** The courier sends each update once and never repeats a missed one, so quiet parcels are looked up. */
+    public function checkQuietParcels(Courier $courier, int $limit = 100): int
+    {
+        $rows = $this->db->all(
+            "SELECT awb FROM shipments WHERE state NOT IN ('delivered', 'rto', 'lost')
+             AND (checked_at IS NULL OR checked_at < UTC_TIMESTAMP() - INTERVAL 6 HOUR) ORDER BY checked_at LIMIT " . $limit
+        );
+        $changed = 0;
+        foreach ($rows as $row) {
+            $this->db->run('UPDATE shipments SET checked_at = UTC_TIMESTAMP() WHERE awb = ?', [$row['awb']]);
+            try {
+                $news = $courier->track((string) $row['awb']);
+            } catch (\RuntimeException $e) {
+                error_log('Parcel lookup: ' . $e->getMessage());
+                continue;
+            }
+            $known = $this->db->value('SELECT state FROM shipments WHERE awb = ?', [$row['awb']]);
+            if ($news !== null && $news !== $known) {
+                $changed += (int) !in_array($this->courierUpdate((string) $row['awb'], $news), ['ignored', 'repeat'], true);
+            }
+        }
+
+        return $changed;
+    }
+
+    /** Gives back part of the money and keeps the order, for example after a scratched zip. */
+    public function refundPart(int $id, int $paise, string $why): bool
+    {
+        return $this->db->transaction(function () use ($id, $paise, $why): bool {
+            $order = $this->db->one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$id]);
+            $open = in_array($order['status'] ?? '', ['confirmed', 'shipped', 'delivered'], true);
+            if (!$open || $paise < 100 || $paise > (int) $order['total'] - (int) $order['refunded']) {
+                return false;
+            }
+
+            return $this->giveBack($order, $paise, $why);
+        });
+    }
+
+    /**
+     * Money back against the order's own payment. Must run inside a transaction that locked the order.
+     *
+     * @param array<string,mixed> $order
+     */
+    public function giveBack(array $order, int $paise, string $why): bool
+    {
+        if ($order['gateway_payment_id'] === null || $paise < 1) {
+            return false;
+        }
+        $id = (int) $order['id'];
+        // The check constraint on this column is the last guard against paying back more than we took.
+        $this->db->run('UPDATE orders SET refunded = refunded + ? WHERE id = ?', [$paise, $id]);
+        $part = (int) $this->db->value('SELECT refunded FROM orders WHERE id = ?', [$id]);
+        $this->refund($id, (string) $order['gateway_payment_id'], $paise, $why, ":$part");
+        if ($why !== 'cancelled before dispatch') {
+            $this->message($id, 'refund_sent', "-$part", ['amount' => $paise]);
+        }
+
+        return true;
     }
 
     public function requestRefund(int $id): bool
@@ -427,7 +555,7 @@ final class Orders
             }
             $this->stock->release($this->items($id), $id);
             $this->db->run("UPDATE orders SET status = 'refund_due' WHERE id = ?", [$id]);
-            $this->refund($id, (string) $order['gateway_payment_id'], (int) $order['total'], 'requested by admin');
+            $this->giveBack($order, (int) $order['total'] - (int) $order['refunded'], 'requested by admin');
 
             return true;
         });
@@ -457,7 +585,7 @@ final class Orders
     public function lines(int $id): array
     {
         return $this->db->all(
-            'SELECT v.sku, p.name, p.category, v.colour, v.image, i.qty, i.unit_price FROM order_items i
+            'SELECT v.id variant_id, v.sku, p.name, p.category, v.colour, v.image, i.qty, i.unit_price FROM order_items i
              JOIN variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id WHERE i.order_id = ?',
             [$id]
         );
@@ -491,13 +619,19 @@ final class Orders
         });
     }
 
+    private function firstTime(string $event): bool
+    {
+        return $this->db->run("INSERT IGNORE INTO webhook_events (event_id, type) VALUES (?, 'courier')", [hash('xxh128', $event)])
+            ->rowCount() === 1;
+    }
+
     /** @return list<array<string,mixed>> */
     public function timeline(int $id): array
     {
         return $this->db->all('SELECT state, note, created_at FROM shipment_events WHERE order_id = ? ORDER BY id', [$id]);
     }
 
-    private function event(int $id, string $state, string $note): void
+    public function event(int $id, string $state, string $note): void
     {
         $this->db->run('INSERT INTO shipment_events (order_id, state, note) VALUES (?, ?, ?)', [$id, $state, $note]);
     }
@@ -516,18 +650,21 @@ final class Orders
         );
     }
 
-    private function message(int $id, string $template, string $suffix = ''): void
+    /** @param array<string,int|string> $extra */
+    public function message(int $id, string $template, string $suffix = '', array $extra = []): void
     {
-        $this->outbox->add('email', "em:$template$suffix:$id", ['order_id' => $id, 'template' => $template]);
-        $this->outbox->add('whatsapp', "wa:$template$suffix:$id", ['order_id' => $id, 'template' => $template]);
+        $payload = ['order_id' => $id, 'template' => $template] + $extra;
+        $this->outbox->add('email', "em:$template$suffix:$id", $payload);
+        $this->outbox->add('whatsapp', "wa:$template$suffix:$id", $payload);
     }
 
-    private function refund(int $id, string $paymentId, int $amount, string $why): void
+    private function refund(int $id, string $paymentId, int $amount, string $why, string $part = ''): void
     {
         $this->outbox->add(
             'refund',
-            "refund:$paymentId",
-            ['order_id' => $id, 'payment_id' => $paymentId, 'amount' => $amount, 'reason' => $why]
+            "refund:$paymentId$part",
+            ['order_id' => $id, 'payment_id' => $paymentId, 'amount' => $amount, 'reason' => $why,
+                'key' => hash('xxh128', "refund:$paymentId$part")]
         );
     }
 }

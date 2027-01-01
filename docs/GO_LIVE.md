@@ -4,7 +4,7 @@
 
 ## 1. Server
 
-Any host with PHP 8.2+, MySQL 8 or MariaDB 10.6+, SSH and cron works. Hostinger's Business plan and up, or any small VPS.
+Any host with PHP 8.2+, MySQL 8 or MariaDB 10.6+, SSH and cron works. Hostinger's Business plan and up, or any small VPS. The content calendar also needs Node 20.6 or newer.
 
 1. Make a base folder, such as `/home/USER/shop`, with `shared/.env` inside it. Copy `.env.example` and fill it in.
 2. Point the site's web root at `/home/USER/shop/current/public`. On shared hosting: `ln -s /home/USER/shop/current/public public_html`.
@@ -26,13 +26,15 @@ A push to `main` goes to staging. Production waits for your click. To go back: `
 |---|---|---|
 | Razorpay | Start with test keys. Add a webhook to `/webhooks/razorpay` for `payment.captured` and `payment_link.paid`. Pay once in test mode, then switch | `RAZORPAY_*` |
 | Email | Any SMTP service. Add its SPF and DKIM records, or mail lands in spam | `SMTP_*`, `MAIL_FROM` |
-| Shiprocket | Create an API user. Name the pickup address `Primary`. Point its webhook at `/webhooks/courier` through a small mapper, because its status names differ from ours | `SHIPROCKET_*`, `COURIER_WEBHOOK_TOKEN` |
-| WhatsApp | Get these templates approved, each with two blanks, name and order number: `order_confirmed`, `cod_verify`, `payment_link`, `shipped`, `delivery_missed`, `review_request`, `cancelled`, `abandoned_cart` | `WHATSAPP_*`, `META_GRAPH_VERSION` |
+| Shiprocket | Create an API user. Name the pickup address `Primary`. Point its webhook straight at `/webhooks/courier`, with your token in the `x-api-key` header. The address must not contain `sr` or `kr`. Add the warehouse address, so return pickups know where to go | `SHIPROCKET_*`, `WAREHOUSE_*`, `COURIER_WEBHOOK_TOKEN` |
+| WhatsApp | Get these templates approved, each with two blanks, name and order number: `order_confirmed`, `cod_verify`, `payment_link`, `shipped`, `delivery_missed`, `review_request`, `cancelled`, `abandoned_cart`, `return_received`, `return_pickup`, `return_rejected`. In `refund_sent` the second blank is the amount, and in `win_back` it is the shop link | `WHATSAPP_*`, `META_GRAPH_VERSION` |
 | Meta | Add the pixel and token. Use a test code first and look for "deduplicated" in Events Manager | `META_*` |
 | Google | Import `infra/gtm-container.json` in Tag Manager and set your GA4 id. Check in preview mode, because the file has not been imported into a live account yet | `GTM_ID`, `GA4_*` |
 | Search Console | Add the verification code, submit `/sitemap.xml`, then run `scripts/search_console.py` weekly | `GOOGLE_SITE_VERIFICATION` |
 | Merchant Center | Add `/feed/google.xml` as a scheduled feed | none |
 | Amazon | Register a private Selling Partner app | `AMAZON_*` |
+| Flipkart | Register a self-access app in the seller API portal. Add each colour's FSN in the product editor | `FLIPKART_*` |
+| Notion | Create an integration, share the content calendar with it, and copy the data source id. Column names are at the top of `scripts/content_calendar.mjs` | `NOTION_*` |
 | Agent | Optional. Add a Claude API key and a monthly limit in the console | `ANTHROPIC_API_KEY` |
 
 ## 4. Cloudflare

@@ -9,7 +9,7 @@ use DropSafe\Core\Database;
 /** Every number in the control room comes from here, and only from here. */
 final class Reports
 {
-    private const SOLD = "confirmed_at IS NOT NULL AND status NOT IN ('refund_due', 'refunded', 'cancelled', 'rto')";
+    private const SOLD = "confirmed_at IS NOT NULL AND status NOT IN ('refund_due', 'refunded', 'cancelled', 'rto', 'returned')";
     /** Google's limits for a good score, judged at the 75th percentile of visits. */
     public const VITALS = ['LCP' => 2500, 'INP' => 200, 'CLS' => 0.1];
 
@@ -21,7 +21,7 @@ final class Reports
     public function daily(int $days): array
     {
         $rows = array_column($this->db->all(
-            'SELECT DATE(confirmed_at) day, SUM(total) sales, COUNT(*) orders FROM orders WHERE ' . self::SOLD
+            'SELECT DATE(confirmed_at) day, SUM(total - refunded) sales, COUNT(*) orders FROM orders WHERE ' . self::SOLD
             . ' AND confirmed_at >= UTC_DATE() - INTERVAL ? DAY GROUP BY day',
             [$days - 1]
         ), null, 'day');
@@ -38,13 +38,13 @@ final class Reports
     public function headline(int $days): array
     {
         $sum = fn (int $from, int $to): array => $this->db->one(
-            "SELECT COALESCE(SUM(total), 0) sales, COUNT(*) orders, COALESCE(SUM(payment_method = 'cod'), 0) cod
+            "SELECT COALESCE(SUM(total - refunded), 0) sales, COUNT(*) orders, COALESCE(SUM(payment_method = 'cod'), 0) cod
              FROM orders WHERE " . self::SOLD . '
              AND confirmed_at >= UTC_TIMESTAMP() - INTERVAL ? DAY AND confirmed_at < UTC_TIMESTAMP() - INTERVAL ? DAY',
             [$from, $to]
         );
         $now = $this->db->one(
-            "SELECT COALESCE(SUM(total), 0) sales, COUNT(*) orders, COALESCE(SUM(payment_method = 'cod'), 0) cod
+            "SELECT COALESCE(SUM(total - refunded), 0) sales, COUNT(*) orders, COALESCE(SUM(payment_method = 'cod'), 0) cod
              FROM orders WHERE " . self::SOLD . ' AND confirmed_at >= UTC_TIMESTAMP() - INTERVAL ? DAY',
             [$days]
         );
@@ -76,8 +76,8 @@ final class Reports
     public function sources(int $days): array
     {
         return $this->db->all(
-            "SELECT CASE WHEN channel = 'amazon' THEN 'Amazon' ELSE COALESCE(utm_source, 'direct') END source,
-             COUNT(*) orders, SUM(total) sales FROM orders
+            "SELECT CASE WHEN channel <> 'site' THEN CONCAT(UPPER(LEFT(channel, 1)), SUBSTRING(channel, 2)) ELSE COALESCE(utm_source, 'direct') END source,
+             COUNT(*) orders, SUM(total - refunded) sales FROM orders
              WHERE " . self::SOLD . ' AND confirmed_at >= UTC_TIMESTAMP() - INTERVAL ? DAY GROUP BY source ORDER BY sales DESC',
             [$days]
         );
@@ -91,7 +91,7 @@ final class Reports
             "SELECT v.id, v.sku, v.colour, v.hex, p.name, p.slug, v.price, v.stock, v.reserved,
              COALESCE((SELECT SUM(i.qty) FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.variant_id = v.id
                AND o.confirmed_at >= UTC_TIMESTAMP() - INTERVAL 14 DAY
-               AND o.status NOT IN ('refunded', 'refund_due', 'cancelled', 'rto')), 0) sold14
+               AND o.status NOT IN ('refunded', 'refund_due', 'cancelled', 'rto', 'returned')), 0) sold14
              FROM variants v JOIN products p ON p.id = v.product_id WHERE p.active = 1 ORDER BY v.id"
         );
         foreach ($rows as &$row) {
@@ -160,6 +160,20 @@ final class Reports
             'parcels could not be delivered',
             'Call before the next attempt',
             '/admin/orders?status=shipped'
+        );
+        $add(
+            $count("SELECT COUNT(*) FROM shipments WHERE state = 'lost'"),
+            'parcel was lost or damaged',
+            'parcels were lost or damaged',
+            'Claim from the courier and make it right',
+            '/admin/orders?status=shipped'
+        );
+        $add(
+            $count("SELECT COUNT(*) FROM returns WHERE status IN ('requested', 'arrived')"),
+            'return needs a decision',
+            'returns need a decision',
+            'Approve the pickup, or check the bag and refund',
+            '/admin/returns'
         );
         $add(
             $count('SELECT COUNT(*) FROM variants WHERE stock - reserved <= 0'),

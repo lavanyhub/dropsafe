@@ -9,3 +9,5 @@ var/backups/
 !.gitkeep
 *.key
 .phpunit*
+*.rdb
+__pycache__/

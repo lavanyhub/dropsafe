@@ -6,7 +6,7 @@ $save = intdiv($quote['subtotal'] * 5, 100); ?>
 <div class="wrap pt-10">
 <h1 class="wide text-4xl">Checkout</h1>
 <?php if ($lines === []) : ?>
-<p class="mt-6">Your bag is empty.</p><a class="btn mt-6" href="/#bags">See the bags</a>
+<p class="mt-6">Your bag is empty.</p><a class="btn mt-6" href="/bags">See the bags</a>
 <?php else : ?>
 <div class="grid lg:grid-cols-[1fr_24rem] gap-10 mt-8 items-start">
   <form id="order" method="post" action="/checkout" class="grid gap-5 order-2 lg:order-1" novalidate>
@@ -18,11 +18,13 @@ $save = intdiv($quote['subtotal'] * 5, 100); ?>
     <div class="grid sm:grid-cols-2 gap-5"><label class="lab">Mobile number<input class="field" type="tel" name="phone" autocomplete="tel-national" value="<?= $was('phone') ?>" required></label>
     <label class="lab">Email<input class="field" type="email" name="email" autocomplete="email" value="<?= $was('email') ?>" required></label></div>
     <label class="lab">Address<textarea class="field" name="address" rows="3" autocomplete="street-address" required><?= $was('address') ?></textarea><span class="text-sm font-normal">House number, street and a landmark get it there first time.</span></label>
+    <div class="grid sm:grid-cols-2 gap-5"><label class="lab">City or town<input class="field" name="city" autocomplete="address-level2" maxlength="80" value="<?= $was('city') ?>" required></label>
+    <label class="lab">State<select class="field" name="state" autocomplete="address-level1" required><option value="">Pick a state</option><?php foreach ($states as $state) : ?><option <?= $was('state') === $state ? 'selected' : '' ?>><?= $state ?></option><?php endforeach ?></select></label></div>
     <fieldset class="grid gap-2"><legend class="font-bold mb-2">Payment</legend>
       <label class="radio"><input type="radio" name="method" value="prepaid" <?= ($old['method'] ?? '') !== 'cod' ? 'checked' : '' ?>><span>UPI, card or netbanking<?php if ($arm === 'B') : ?><span class="block text-sm">Save <?= View::inr($save) ?> with code PREPAID5</span><?php endif ?></span></label>
       <label class="radio" data-cod><input type="radio" name="method" value="cod" <?= ($old['method'] ?? '') === 'cod' ? 'checked' : '' ?>><span>Cash on delivery<span class="block text-sm" data-cod-note></span></span></label></fieldset>
     <label class="lab max-w-[16rem]">Discount code<input class="field uppercase" name="coupon" value="<?= $was('coupon') ?>" autocomplete="off"><span data-coupon class="text-sm font-normal min-h-[1.25rem]"></span></label>
-    <label class="flex gap-3 items-start text-sm"><input type="checkbox" name="marketing" value="1" class="h-5 w-5 accent-cobalt mt-0.5"><span>Remind me if I leave something behind. Order updates come either way.</span></label>
+    <label class="flex gap-3 items-start text-sm"><input type="checkbox" name="marketing" value="1" class="h-5 w-5 accent-cobalt mt-0.5"><span>Send me reminders and the occasional offer, by email and WhatsApp. Order updates come either way.</span></label>
     <button class="btn text-lg min-h-[3.5rem]" data-pay>Pay <?= View::inr($quote['total']) ?></button>
   </form>
   <aside class="bg-white p-6 order-1 lg:order-2 lg:sticky lg:top-6">

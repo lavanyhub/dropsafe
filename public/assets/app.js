@@ -68,18 +68,28 @@ if (gallery && pips.length) {
 $$('[data-submit]').forEach((el) => el.addEventListener('change', () => el.form.submit()));
 $$('[data-sure]').forEach((form) => form.addEventListener('submit', (event) => {
   const button = $('button', form);
+  const label = button.textContent;
   if (form.dataset.armed) return;
   event.preventDefault();
   form.dataset.armed = '1';
   button.textContent = `${form.dataset.sure} Press again to confirm`;
-  setTimeout(() => { delete form.dataset.armed; button.textContent = 'Cancel order'; }, 5000);
+  setTimeout(() => { delete form.dataset.armed; button.textContent = label; }, 5000);
 }));
+
+$('[data-news]')?.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const { data } = await post(form.action, new FormData(form));
+  $('[data-news-out]').textContent = data.text ?? data.error;
+});
 
 /* ---------- Delivery check ---------- */
 const checkPin = async (pincode) => {
   const out = $('[data-pin-out]');
   const { ok, data } = await post('/checkout/pincode', { pincode });
   out.textContent = ok ? data.text : data.error;
+  const state = $('[name=state]');
+  if (ok && state && data.state && !state.value) state.value = data.state;
   const cod = $('[data-cod] input');
   if (ok && cod) {
     cod.disabled = !data.cod;

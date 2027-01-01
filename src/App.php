@@ -16,24 +16,28 @@ use DropSafe\Core\Session;
 use DropSafe\Core\View;
 use DropSafe\Integration\AmazonSeller;
 use DropSafe\Integration\Courier;
+use DropSafe\Integration\FlipkartSeller;
 use DropSafe\Integration\Ga4;
 use DropSafe\Integration\Mailer;
+use DropSafe\Integration\Marketplace;
 use DropSafe\Integration\MetaCapi;
 use DropSafe\Integration\PaymentGateway;
 use DropSafe\Integration\RazorpayGateway;
 use DropSafe\Integration\SimulatedGateway;
 use DropSafe\Integration\WhatsApp;
-use DropSafe\Service\AmazonSync;
 use DropSafe\Service\Audit;
+use DropSafe\Service\Campaigns;
 use DropSafe\Service\Catalogue;
 use DropSafe\Service\Emails;
 use DropSafe\Service\Experiment;
 use DropSafe\Service\Links;
+use DropSafe\Service\MarketSync;
 use DropSafe\Service\Orders;
 use DropSafe\Service\Outbox;
 use DropSafe\Service\Pricing;
 use DropSafe\Service\Reconciler;
 use DropSafe\Service\Reports;
+use DropSafe\Service\Returns;
 use DropSafe\Service\RtoRisk;
 use DropSafe\Service\Stock;
 use DropSafe\Service\Webhooks;
@@ -64,8 +68,11 @@ final class App
     public readonly Emails $emails;
     public readonly Audit $audit;
     public readonly Reports $reports;
-    public readonly AmazonSeller $amazon;
-    public readonly AmazonSync $amazonSync;
+    /** @var array<string,Marketplace> */
+    public readonly array $markets;
+    public readonly MarketSync $marketSync;
+    public readonly Returns $returns;
+    public readonly Campaigns $campaigns;
     public readonly OpsAgent $agent;
     public readonly bool $production;
     public readonly string $url;
@@ -126,8 +133,13 @@ final class App
             $c->get('SHIPROCKET_EMAIL'),
             $c->get('SHIPROCKET_PASSWORD'),
             $c->get('PICKUP_PINCODE', '500081'),
-            $this->cache
+            $this->cache,
+            ['name' => $c->get('WAREHOUSE_NAME'), 'phone' => $c->get('WAREHOUSE_PHONE'), 'address' => $c->get('WAREHOUSE_ADDRESS'),
+                'city' => $c->get('WAREHOUSE_CITY'), 'state' => $c->get('WAREHOUSE_STATE')],
+            $c->get('SHIPROCKET_API_URL', 'https://apiv2.shiprocket.in/v1/external')
         );
+        $this->returns = new Returns($this->db, $this->orders, $this->stock);
+        $this->campaigns = new Campaigns($this->db, $this->outbox);
         $this->ga4 = new Ga4($c->get('GA4_MEASUREMENT_ID'), $c->get('GA4_API_SECRET'), $log);
         $this->links = new Links($this->url, $key !== '' ? $key : 'local-only-key');
         $this->audit = new Audit($this->db);
@@ -136,7 +148,7 @@ final class App
             'host' => $c->get('SMTP_HOST'), 'port' => $c->int('SMTP_PORT', 587), 'user' => $c->get('SMTP_USER'),
             'pass' => $c->get('SMTP_PASS'), 'from' => $c->get('MAIL_FROM', 'hello@nomara.example'),
         ], $log), $this->view, $this->links);
-        $this->amazon = new AmazonSeller(
+        $amazon = new AmazonSeller(
             $c->get('AMAZON_CLIENT_ID'),
             $c->get('AMAZON_CLIENT_SECRET'),
             $c->get('AMAZON_REFRESH_TOKEN'),
@@ -145,7 +157,17 @@ final class App
             $c->get('AMAZON_API_URL', 'https://sellingpartnerapi-eu.amazon.com'),
             $c->get('AMAZON_AUTH_URL', 'https://api.amazon.com/auth/o2/token')
         );
-        $this->amazonSync = new AmazonSync($this->db, $this->orders, $this->amazon);
+        $this->markets = ['amazon' => $amazon, 'flipkart' => new FlipkartSeller(
+            $c->get('FLIPKART_APP_ID'),
+            $c->get('FLIPKART_APP_SECRET'),
+            $c->get('FLIPKART_LOCATION_ID'),
+            $this->cache,
+            fn (): array => array_column($this->db->all(
+                "SELECT sku, flipkart_fsn FROM variants WHERE flipkart_fsn <> ''"
+            ), 'flipkart_fsn', 'sku'),
+            $c->get('FLIPKART_API_URL', 'https://api.flipkart.net')
+        )];
+        $this->marketSync = new MarketSync($this->db, $this->orders);
         $this->agent = new OpsAgent(
             $this->db,
             new Toolbox($this->db, $this->reports, $this->reconciler),
@@ -179,17 +201,24 @@ final class App
             },
             'email' => function (array $p): void {
                 $order = $this->orders->byId((int) $p['order_id']);
-                $this->emails->send((string) $p['template'], $order, $this->orders->lines((int) $order['id']));
+                $this->emails->send((string) $p['template'], $order, $this->orders->lines((int) $order['id']), $p);
             },
             'whatsapp' => function (array $p): void {
                 $order = $this->orders->byId((int) $p['order_id']);
                 // Marketing needs permission. Order updates do not.
                 if ($order['phone'] !== '' && ($p['template'] !== 'abandoned_cart' || $order['marketing_ok'])) {
-                    $this->whatsapp->send($order, (string) $p['template']);
+                    $amount = isset($p['amount']) ? View::inr((int) $p['amount']) : null;
+                    $this->whatsapp->send($order, (string) $p['template'], $amount);
+                }
+            },
+            'campaign' => function (array $p): void {
+                $sent = $this->emails->campaign($p);
+                if ($sent === 'sent' && isset($p['order_id'])) {
+                    $this->whatsapp->send($this->orders->byId((int) $p['order_id']), (string) $p['template'], "$this->url/bags");
                 }
             },
             'refund' => function (array $p): void {
-                $this->gateway->refund((string) $p['payment_id'], (int) $p['amount']);
+                $this->gateway->refund((string) $p['payment_id'], (int) $p['amount'], (string) $p['key']);
                 $this->db->run(
                     "UPDATE orders SET status = 'refunded' WHERE id = ? AND status = 'refund_due'",
                     [$p['order_id']]
