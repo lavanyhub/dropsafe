@@ -11,7 +11,7 @@ jobs:
     if: vars.DEPLOY_READY == 'yes'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with: { php-version: "8.3", extensions: "pdo_mysql, gd" }
       - run: composer install --no-dev --optimize-autoloader --no-progress
@@ -23,7 +23,7 @@ jobs:
     environment: staging
     runs-on: ubuntu-latest
     steps: &ship
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v4
         with: { name: release }
       - env:
