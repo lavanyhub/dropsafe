@@ -24,6 +24,8 @@ docker compose exec web php bin/console admin you@example.com   # prints a passw
 
 Open http://localhost:8080 and http://localhost:8080/admin.
 
+As a free public demo: `render.yaml` puts the shop and its database in one container on Render, with sample data and pretend payments.
+
 Without Docker you need PHP 8.2+, MySQL 8 or MariaDB 10.6+, and Composer:
 
 ```bash
