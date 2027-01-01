@@ -73,7 +73,9 @@ def dress(text, admin):
     """Says what this copy is, and adds the script that plays the server's part."""
     day = time.strftime('%-d %B %Y')
     if admin:
-        note = (f'<p class="flash">Read-only copy with made-up sample data, built on {day}. The buttons work in the real app. '
+        real = any(f'<title>{t} |' in text for t in ('Real data', 'Training'))
+        kind = ' of real, published orders' if real else ' with made-up sample data'
+        note = (f'<p class="flash">Read-only copy{kind}, built on {day}. The buttons work in the real app. '
                 f'<a href="{CODE}">See the code</a></p>')
         text = re.sub(r'(<main id="main">)', lambda m: m[1] + note, text, count=1)
         text = re.sub(r'<form method="post" action="[^"]*logout">.*?</form>', '', text, flags=re.S)
