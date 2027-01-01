@@ -1,0 +1,4 @@
+<?php use DropSafe\Core\View; ?>
+<header class="head"><h1>Reviews</h1></header><p class="hint">Approve honest bad reviews too. Hide only spam, abuse or private details.</p>
+<?php if ($rows === []) : ?><p class="card">No reviews yet. Buyers get a link by email after delivery.</p><?php endif ?>
+<ul class="stack"><?php foreach ($rows as $r) : ?><li class="card"><p><b><?= (int) $r['rating'] ?> out of 5</b> for <?= View::e($r['product']) ?>, by <?= View::e($r['name']) ?> <span class="tag"><?= View::e($r['status']) ?></span></p><p><?= View::e($r['body']) ?></p><form method="post" class="acts"><input type="hidden" name="csrf" value="<?= View::e($csrf) ?>"><input type="hidden" name="id" value="<?= (int) $r['id'] ?>"><?php if ($r['status'] !== 'approved') : ?><button class="go" name="do" value="approve">Show it</button><?php endif ?><?php if ($r['status'] !== 'rejected') : ?><button name="do" value="reject">Hide it</button><?php endif ?></form></li><?php endforeach ?></ul>

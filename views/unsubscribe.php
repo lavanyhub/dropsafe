@@ -1,0 +1,1 @@
+<form method="post" class="wrap pt-12 max-w-md"><h1 class="wide text-4xl">Stop reminder emails?</h1><p class="mt-4">You will still get messages about orders you place.</p><button class="btn mt-8">Yes, stop them</button></form>

@@ -1,0 +1,5 @@
+<?php use DropSafe\Core\View; ?>
+<header class="head"><h1>Products</h1><a class="btn go" href="/admin/products/new">Add a product</a></header>
+<ul class="goods"><?php foreach ($products as $p) : $mine = array_values(array_filter($variants, static fn (array $v): bool => $v['product_id'] === $p['id'])); ?>
+<li class="card"><a href="/admin/products/<?= View::e($p['slug']) ?>"><?php if ($mine) : ?><img src="/img/<?= View::e($mine[0]['image']) ?>-400.webp" width="96" height="120" alt=""><?php endif ?><span><b><?= View::e($p['name']) ?></b><?= $p['active'] ? '' : ' <span class="tag">Hidden</span>' ?><br><?= View::e($p['category']) ?></span></a>
+<table><thead><tr><th>Colour</th><th class="n">Price</th><th class="n">Owned</th><th class="n">Promised</th><th class="n">Can sell</th></tr></thead><tbody><?php foreach ($mine as $v) : ?><tr><td><?= View::e($v['colour']) ?></td><td class="n"><?= View::inr((int) $v['price']) ?></td><td class="n"><?= $v['stock'] ?></td><td class="n"><?= $v['reserved'] ?></td><td class="n"><b><?= $v['stock'] - $v['reserved'] ?></b></td></tr><?php endforeach ?></tbody></table></li><?php endforeach ?></ul>
