@@ -44,43 +44,90 @@ $app->db->run("INSERT INTO coupons (code, kind, value, min_subtotal, prepaid_onl
 $app->cache->forget('catalogue');
 echo "Catalogue seeded.\n";
 
+$app->db->run("INSERT IGNORE INTO redirects (from_path, to_path) VALUES ('/shop.php', '/'), ('/backpacks', '/p/ridge-24')");
+
 if (in_array('--demo', $argv, true)) {
-    // Synthetic shoppers pushed through the real order code, so the control room has something to show.
+    // Sample shoppers pushed through the real order code, then moved back in time, so the control room has a history.
     mt_srand(7);
-    $app->db->run('UPDATE variants SET stock = stock + 60 WHERE stock > 10');
+    $app->db->run('UPDATE variants SET stock = stock + 45 WHERE stock > 10');
     $ids = array_column($app->db->all('SELECT id FROM variants WHERE stock > 10'), 'id');
-    $sources = [['instagram', 'paid'], ['google', 'cpc'], ['google', 'organic'], ['whatsapp', 'crm'], [null, null]];
+    $sources = [['instagram', 'paid'], ['instagram', 'paid'], ['google', 'cpc'], ['google', 'organic'], ['whatsapp', 'crm'], [null, null]];
     $names = ['Asha Rao', 'Imran Khan', 'Neha Gupta', 'Karthik Reddy', 'Meera Nair', 'Dev Patel', 'Sana Shaikh', 'Arjun Das'];
-    $placed = [];
-    for ($i = 0; $i < 900; $i++) {
+    $pins = ['500081', '560038', '110016', '400053', '600042', '700091', '781001', '302015'];
+    $words = [5 => 'The zip really does open all the way. My 15.6 inch laptop fits with the charger.', 4 => 'Good bag, survived a wet week on the metro. I wish it came with a chest strap.', 3 => 'Nice fabric but the side pocket is tight for my big bottle.'];
+    $total = 1400;
+    $placed = 0;
+    for ($i = 0; $i < $total; $i++) {
         $visitor = substr(md5("v$i"), 0, 16);
+        $ago = (int) round((1 - ($i / $total) ** 0.62) * 29 * 1440) + mt_rand(0, 300); // more orders in recent days
         $arm = $app->experiment->expose('pdp_delivery_promise', $visitor);
-        if (mt_rand(1, 1000) > ($arm === 'B' ? 200 : 130)) {
+        $roll = mt_rand(1, 1000);
+        $buys = $arm === 'B' ? 175 : 120;
+        if ($roll > $buys * 2) {
+            continue; // looked, did not open the checkout
+        }
+        $checkout = $app->experiment->expose('checkout_prepaid_saving', $visitor);
+        if ($roll > $buys) {
+            continue; // opened the checkout, did not order
+        }
+        $pin = $pins[mt_rand(0, 7)];
+        $cod = $pin !== '781001' && mt_rand(1, 100) <= ($checkout === 'B' ? 36 : 46); // no COD couriers there
+        [$source, $medium] = $sources[array_rand($sources)];
+        try {
+            $order = $app->orders->place(
+                [(int) $ids[min(count($ids) - 1, (int) abs(mt_rand(-5, 6)))] => mt_rand(1, 12) === 1 ? 2 : 1],
+                ['name' => $names[mt_rand(0, 7)], 'email' => "shopper$i@example.com", 'phone' => '9' . sprintf('%09d', $i * 7919),
+                    'address' => mt_rand(1, 100) <= 15 ? 'near bus stand' : mt_rand(1, 400) . ', Lake View Road, Ward ' . mt_rand(1, 60),
+                    'pincode' => $pin],
+                $cod ? 'cod' : 'prepaid',
+                !$cod && mt_rand(0, 1) ? 'PREPAID5' : null,
+                ['utm_source' => $source, 'utm_medium' => $medium, 'utm_campaign' => $source ? 'new_year_drop' : null,
+                    'visitor' => $visitor, 'consent' => (int) (mt_rand(1, 100) <= 70), 'marketing_ok' => (int) (mt_rand(1, 100) <= 40)]
+            );
+        } catch (\DropSafe\Service\OutOfStock) {
             continue;
         }
-        $cod = mt_rand(1, 100) <= 45;
-        [$source, $medium] = $sources[array_rand($sources)];
-        $weak = mt_rand(1, 100) <= 22;
-        $order = $app->orders->place(
-            [(int) $ids[mt_rand(0, count($ids) - 1)] => 1],
-            ['name' => $names[mt_rand(0, 7)], 'email' => "shopper$i@example.com", 'phone' => '9' . sprintf('%09d', $i * 7919),
-                'address' => $weak ? 'near bus stand' : mt_rand(1, 400) . ', Lake View Road, Ward ' . mt_rand(1, 60), 'pincode' => '500081'],
-            $cod ? 'cod' : 'prepaid',
-            !$cod && mt_rand(0, 1) ? 'PREPAID5' : null,
-            ['utm_source' => $source, 'utm_medium' => $medium, 'utm_campaign' => $source ? 'new_year_drop' : null, 'visitor' => $visitor]
-        );
-        if (!$cod && mt_rand(1, 100) <= 82) {
+        $id = (int) $order['id'];
+        if (!$cod && mt_rand(1, 100) <= 86) {
             $raw = json_encode(['event' => 'payment.captured', 'payload' => ['payment' => ['entity' => [
                 'id' => "pay_demo$i", 'order_id' => $order['gateway_order_id'], 'amount' => (int) $order['total']]]]]);
             $sign = hash_hmac('sha256', $raw, $app->config->get('RAZORPAY_WEBHOOK_SECRET'));
             for ($r = mt_rand(1, 10) > 8 ? 2 : 1; $r > 0; $r--) {
                 $app->webhooks->razorpay($raw, $sign, "evt_demo$i");
             }
+        } elseif ($order['status'] === 'cod_verify' && $ago > 1500) {
+            mt_rand(1, 3) > 1 ? $app->orders->confirmCod($order['public_id']) : $app->orders->cancel($id);
         }
-        $placed[] = $order['public_id'];
+        if ($ago > 2600 && $app->orders->dispatch($id, $app->courier)) {
+            $awb = (string) $app->db->value('SELECT awb FROM shipments WHERE order_id = ?', [$id]);
+            if ($ago > 8000) {
+                $bad = $cod && mt_rand(1, 100) <= ($order['rto_score'] >= 40 ? 55 : 14);
+                $app->orders->courierUpdate($awb, $bad ? 'rto' : 'delivered');
+                if (!$bad && mt_rand(1, 9) === 1) {
+                    $stars = [5, 5, 4, 4, 3][mt_rand(0, 4)];
+                    $app->db->run('INSERT INTO reviews (product_id, order_id, rating, body, name, status)
+                        SELECT v.product_id, i.order_id, ?, ?, ?, ? FROM order_items i JOIN variants v ON v.id = i.variant_id WHERE i.order_id = ?',
+                        [$stars, $words[$stars], strtok($order['name'], ' '), mt_rand(1, 4) === 1 ? 'pending' : 'approved', $id]);
+                }
+            } elseif (mt_rand(1, 6) === 1) {
+                $app->orders->courierUpdate($awb, 'ndr');
+            }
+        }
+        $app->db->run('UPDATE orders SET created_at = created_at - INTERVAL ? MINUTE, confirmed_at = confirmed_at - INTERVAL ? MINUTE,
+            reserved_until = reserved_until - INTERVAL ? MINUTE WHERE id = ?', [$ago, $ago, $ago, $id]);
+        $placed++;
     }
-    // GA4 normally misses some orders (ad blockers, closed tabs): drop about 9% here on purpose.
+    $app->orders->expireHolds();
+    $app->db->run('DELETE FROM funnel_daily');
+    $app->db->run("INSERT INTO funnel_daily (day, step, hits) SELECT DATE(confirmed_at), 'order', COUNT(*) FROM orders WHERE confirmed_at IS NOT NULL GROUP BY 1");
+    foreach (['checkout' => 2.1, 'add' => 4.6, 'view' => 38] as $step => $times) {
+        $app->db->run("INSERT INTO funnel_daily (day, step, hits) SELECT day, ?, ROUND(hits * ?) + MOD(DAY(day) * 7, 5) FROM funnel_daily WHERE step = 'order'", [$step, $times]);
+    }
+    // These shoppers do not exist, so their messages are never sent.
+    $app->db->run('UPDATE outbox SET sent_at = UTC_TIMESTAMP(), attempts = 1');
+    // GA4 normally misses some orders (ad blockers, closed tabs): about 9% are left out here on purpose.
     $app->db->run('INSERT INTO ga4_purchases (transaction_id, value)
         SELECT public_id, total FROM orders WHERE confirmed_at IS NOT NULL AND MOD(id, 11) <> 0');
-    echo count($placed) . " demo orders placed. GA4 sample deliberately incomplete.\n";
+    $app->agent->run();
+    echo "$placed sample orders placed over 30 days. The GA4 sample is incomplete on purpose.\n";
 }
