@@ -20,10 +20,12 @@ $crumbs = ['@context' => 'https://schema.org', '@type' => 'BreadcrumbList', 'ite
     ['@type' => 'ListItem', 'position' => 1, 'name' => 'Shop', 'item' => "$baseUrl/bags"],
     ['@type' => 'ListItem', 'position' => 2, 'name' => $product['category'], 'item' => $baseUrl . ($shelf = '/bags/' . \DropSafe\Service\Catalogue::slug($product['category']))],
     ['@type' => 'ListItem', 'position' => 3, 'name' => $product['name'], 'item' => "$baseUrl/p/{$product['slug']}"]]];
+$tone = strtolower(substr(strrchr($variant['sku'], '-'), 1));
+$scene = ['ridge-24' => ['platform', 'left', 'Made for the 5:40 am train.'], 'haul-38' => ['hill', 'right', 'Made for the last bend before the view.'], 'loop-6' => ['street', 'left', 'Made for the walk home in the rain.'], 'nest-tech' => ['berth', 'right', 'Made for the upper berth, in the dark.']][$product['slug']] ?? null;
 ?>
 <script type="application/ld+json"><?= View::js($schema) ?></script>
 <script type="application/ld+json"><?= View::js($crumbs) ?></script>
-<article class="wrap grid lg:grid-cols-2 gap-8 lg:gap-14 pt-4 lg:pt-10">
+<div class="wash tone-<?= View::e($tone) ?>"><article class="wrap grid lg:grid-cols-2 gap-8 lg:gap-14 pt-4 lg:pt-10">
 <?php
 $root = dirname(__DIR__) . '/public/img/';
 $shots = array_filter([$variant['image'], "{$variant['image']}-front", "{$variant['image']}-side", "{$variant['image']}-back"],
@@ -61,12 +63,14 @@ $shots = array_filter([$variant['image'], "{$variant['image']}-front", "{$varian
       <button class="btn btn-line">Check</button>
     </form>
     <p data-pin-out role="status" class="mt-2 min-h-[1.5rem]"></p>
-    <p class="mt-2 text-sm"><?= $variant['price'] >= 149900 ? 'Free shipping on this bag.' : 'Free shipping when your bag reaches ₹1,499. Otherwise ₹79.' ?> Pay online with PREPAID5 for 5% off.</p>
+    <ul class="promises"><li><b>7 days to change your mind.</b> A courier collects it from your door.</li><li><b>Pay your way.</b> UPI, card, netbanking, or cash at the door.</li><li><b>The count is real.</b> It drops the moment someone else buys.</li></ul>
+    <p class="mt-4 text-sm"><?= $variant['price'] >= 149900 ? 'Free shipping on this bag.' : 'Free shipping when your bag reaches ₹1,499. Otherwise ₹79.' ?> Pay online with PREPAID5 for 5% off.</p>
     <dl class="specs mt-8"><?php foreach ($product['specs'] as $k => $value) : ?><div><dt><?= View::e($k) ?></dt><dd><?= View::e($value) ?></dd></div><?php endforeach ?></dl>
   </div>
-</article>
+</article></div>
+<?php if ($scene !== null) : ?><section class="scene one side-<?= $scene[1] ?> at-<?= $scene[0] ?>"><?= View::scene($scene[0], '') ?><div class="scene-in wrap"><div class="scene-text"><h2 class="wide"><?= $scene[2] ?></h2></div></div></section><?php endif ?>
 <?php if ($reviews !== []) : ?>
 <section id="reviews" class="wrap pt-24 scroll-mt-4"><h2 class="wide text-3xl">What buyers say</h2>
-<ul class="grid md:grid-cols-2 gap-6 mt-8"><?php foreach ($reviews as $r) : ?><li class="bg-white p-6 rise"><p class="stars" role="img" aria-label="<?= (int) $r['rating'] ?> out of 5"><?= str_repeat('<i></i>', (int) $r['rating']) . str_repeat('<b></b>', 5 - (int) $r['rating']) ?></p><p class="mt-3"><?= View::e($r['body']) ?></p><p class="mt-3 text-sm"><?= View::e($r['name']) ?>, verified buyer</p></li><?php endforeach ?></ul></section>
+<ul class="grid md:grid-cols-2 gap-6 mt-8"><?php foreach ($reviews as $r) : ?><li class="bg-white p-6 rounded-3xl"><p class="stars" role="img" aria-label="<?= (int) $r['rating'] ?> out of 5"><?= str_repeat('<i></i>', (int) $r['rating']) . str_repeat('<b></b>', 5 - (int) $r['rating']) ?></p><p class="mt-3"><?= View::e($r['body']) ?></p><p class="mt-3 text-sm"><?= View::e($r['name']) ?>, verified buyer</p></li><?php endforeach ?></ul></section>
 <?php endif ?>
 <?php if ($left > 0) : ?><div class="buybar" data-buybar aria-hidden="true"><p class="font-bold"><?= View::e($product['name']) ?> <span class="tabular-nums"><?= View::inr((int) $variant['price']) ?></span></p><button class="btn" data-buy tabindex="-1">Add to bag</button></div><?php endif ?>

@@ -41,6 +41,7 @@ if (live) {
     requestAnimationFrame(frame);
   };
 
+  /* The last 30 days as a skyline at dusk: height is sales, and every lit window is an order. */
   const chart = () => {
     const svg = $('[data-chart=daily]');
     const W = svg.clientWidth;
@@ -48,18 +49,31 @@ if (live) {
     const rows = data.daily;
     const top = Math.max(...rows.map((d) => d.sales), 100);
     const step = W / rows.length;
-    const y = (v) => H - 26 - (v / top) * (H - 52);
+    const ground = H - 30;
+    const tall = ground - 34;
     const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
     const peak = rows.reduce((a, b) => (b.sales > a.sales ? b : a));
-    svg.innerHTML = `<line x1="0" x2="${W}" y1="${H - 26}" y2="${H - 26}" stroke="#ffffff66"/>${rows.map((d, i) => {
-      const h = Math.max(d.sales ? 2 : 0, H - 26 - y(d.sales));
-      const w = Math.max(2, step - 3);
-      const r = Math.min(4, w / 2, h);
-      const x = i * step;
-      return `<g data-i="${i}"><rect x="${x}" y="0" width="${step}" height="${H}" fill="transparent"/><path d="M${x} ${H - 26}v${-(h - r)}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z" fill="#fff" opacity="${i >= rows.length - 7 ? 1 : 0.5}"/></g>`;
-    }).join('')}<text x="0" y="${H - 6}">${day(rows[0].day)}</text><text x="${W}" y="${H - 6}" text-anchor="end">today</text>
-    <text x="${Math.min(W - 40, Math.max(40, (rows.indexOf(peak) + 0.5) * step))}" y="${y(peak.sales) - 8}" text-anchor="middle">${inr(peak.sales)}</text>`;
-    $$('g', svg).forEach((g) => {
+    const gap = Math.max(1, step * 0.08);
+    const w = step - gap;
+    const across = w > 20 ? 3 : w > 11 ? 2 : 1;
+    const pane = Math.min(5, (w / across) * 0.5);
+    const rowGap = pane * 1.9;
+    const heights = rows.map((d) => (d.sales ? Math.max(pane * 3, (d.sales / top) * tall) : 0));
+    const slots = heights.map((h) => Math.max(0, Math.floor((h - pane) / rowGap)) * across);
+    const each = Math.max(1, ...rows.map((d, i) => (slots[i] ? Math.ceil(d.orders / slots[i]) : 1)));
+    set('windows', each === 1 ? 'Each lit window is one order.' : `Each lit window is about ${each} orders.`);
+    svg.innerHTML = `<rect x="-60" y="${ground}" width="${W + 120}" height="60" fill="#0f1330"/>${rows.map((d, i) => {
+      const h = heights[i];
+      const x = i * step + gap / 2;
+      const lit = Math.round(d.orders / each);
+      const order = [...Array(slots[i]).keys()].sort((a, b) => ((a * 37 + i * 11) % 101) - ((b * 37 + i * 11) % 101)).slice(0, lit);
+      const on = new Set(order);
+      const panes = [...Array(slots[i]).keys()].map((n) => `<rect x="${x + (w / across) * ((n % across) + 0.5) - pane / 2}" y="${ground - h + pane + Math.floor(n / across) * rowGap}" width="${pane}" height="${pane * 1.15}" fill="${on.has(n) ? '#FFC453' : '#333a78'}"/>`).join('');
+      const roof = i % 4 === 1 ? `<rect x="${x + w * 0.6}" y="${ground - h - 7}" width="${w * 0.24}" height="8"/>` : i % 5 === 2 ? `<rect x="${x + w * 0.45}" y="${ground - h - 12}" width="1.5" height="12"/>` : '';
+      return `<g data-i="${i}"><rect x="${i * step}" y="0" width="${step}" height="${H}" fill="transparent"/><g class="tower" fill="${i >= rows.length - 7 ? '#151A3B' : '#2b2f68'}">${h ? roof : ''}<rect x="${x}" y="${ground - h}" width="${w}" height="${h}"/>${panes}</g></g>`;
+    }).join('')}<text x="0" y="${H - 9}" fill="#fff">${day(rows[0].day)}</text><text x="${W - step * 7 + gap}" y="${H - 9}" fill="#fff">This week</text>
+    <text x="${Math.min(W - 40, Math.max(40, (rows.indexOf(peak) + 0.5) * step))}" y="${ground - tall - 16}" text-anchor="middle" fill="#fff" font-weight="700">${inr(peak.sales)}</text>`;
+    $$('g[data-i]', svg).forEach((g) => {
       const d = rows[g.dataset.i];
       g.addEventListener('pointermove', (e) => {
         tip.textContent = `${day(d.day)}: ${inr(d.sales)} from ${d.orders} ${d.orders === 1 ? 'order' : 'orders'}`;
@@ -86,9 +100,12 @@ if (live) {
     set('gapText', data.gap.ok ? `Yes. GA4 has ${data.gap.ga4} of ${data.gap.site} orders, inside the 5% limit.` : `Not yet. GA4 has ${data.gap.ga4} of ${data.gap.site} orders, outside the 5% limit. Do not judge ads on it.`);
     chart();
     fill('attention', data.attention.map((a) => `<li><a href="${esc(a.href)}"><b>${esc(a.title)}</b><span>${esc(a.detail)}</span></a></li>`).join('') || '<li class="calm">Nothing is waiting for you.</li>');
+    const where = { booked: 0, in_transit: 1, returning: 1, lost: 1, out_for_delivery: 2, ndr: 2, retry: 2, delivered: 3 };
+    const means = { booked: 'packed', in_transit: 'on the way', returning: 'coming back', lost: 'lost by the courier', out_for_delivery: 'out for delivery', ndr: 'delivery failed', retry: 'trying again', delivered: 'delivered' };
+    fill('road', data.road.map((r) => `<div class="lane"><span class="town"><b>${esc(r.city)}</b> ${r.count}</span>${[0, 1, 2, 3].map((n) => `<span class="stop">${r.parcels.filter((p) => (where[p.state] ?? 0) === n).map((p) => `<a class="box ${p.state === 'ndr' || p.state === 'lost' ? 'bad' : p.state === 'returning' ? 'back' : ''}" href="/admin/orders/${esc(p.id)}" title="${means[p.state]}"><span class="sr">Order for ${esc(r.city)}, ${means[p.state]}</span></a>`).join('')}</span>`).join('')}</div>`).join('') || '<p>No parcels are out right now.</p>');
     const lead = 49;
     const scale = 90;
-    fill('stock', data.stock.map((s) => `<div class="run ${s.days !== null && s.days < lead ? 'low' : ''}"><span>${esc(s.name)}, ${esc(s.colour)}</span><div class="track"><div class="fill" data-w="${s.free <= 0 || s.days === null ? 0 : Math.min(100, (s.days / scale) * 100)}"></div><div class="mark" data-w="${(lead / scale) * 100}" data-p="left"></div></div><span>${s.free <= 0 ? 'Sold out' : s.days === null ? `${s.free} units, no recent sales` : `${s.days > scale ? `${scale}+` : s.days} days, ${s.free} units`}</span></div>`).join(''));
+    fill('stock', data.stock.map((s) => `<div class="run ${s.days !== null && s.days < lead ? 'low' : ''}"><span class="what"><img src="/img/${esc(s.image)}-400.webp" width="44" height="55" alt="" loading="lazy">${esc(s.name)}, ${esc(s.colour)}</span><div class="track"><div class="fill" data-w="${s.free <= 0 || s.days === null ? 0 : Math.min(100, (s.days / scale) * 100)}"></div><div class="mark" data-w="${(lead / scale) * 100}" data-p="left"></div></div><span>${s.free <= 0 ? 'Sold out' : s.days === null ? `${s.free} units, no recent sales` : `${s.days > scale ? `${scale}+` : s.days} days, ${s.free} units`}</span></div>`).join(''));
     const first = data.funnel[0].hits || 1;
     fill('funnel', data.funnel.map((f, i) => `<div class="bar"><p><span>${esc(f.label)}</span><b>${f.hits.toLocaleString('en-IN')}</b></p><div><i data-w="${Math.min(100, (f.hits / first) * 100)}"></i></div>${i ? `<small>${data.funnel[i - 1].hits ? Math.round((f.hits / data.funnel[i - 1].hits) * 100) : 0}% of the step before</small>` : ''}</div>`).join(''));
     const best = Math.max(...data.sources.map((s) => Number(s.sales)), 1);

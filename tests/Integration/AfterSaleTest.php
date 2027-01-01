@@ -66,6 +66,20 @@ final class AfterSaleTest extends TestCase
         return (int) $this->app->db->value('SELECT stock FROM variants WHERE id = ?', [$variant]);
     }
 
+    public function testTheRoadShowsOnlyParcelsThatAreOut(): void
+    {
+        $old = $this->delivered([1 => 1]);
+        $this->app->db->run('UPDATE orders SET delivered_at = UTC_TIMESTAMP() - INTERVAL 3 DAY WHERE id = ?', [$old['id']]);
+        $new = $this->delivered([2 => 1]);
+        $this->app->orders->courierUpdate('AWB' . $this->delivered([1 => 1])['id'], 'rto');
+        $road = $this->app->reports->road();
+        self::assertCount(1, $road);
+        self::assertSame('Hyderabad', $road[0]['city']);
+        self::assertSame('delivered', array_column($road[0]['parcels'], 'state', 'id')[$new['public_id']]);
+        self::assertNotContains($old['public_id'], array_column($road[0]['parcels'], 'id'));
+        self::assertSame(count($road[0]['parcels']), $road[0]['count']);
+    }
+
     public function testReturnFromRequestToRefund(): void
     {
         $order = $this->delivered([1 => 1]);

@@ -28,6 +28,32 @@ const count = $('[data-count]');
 if (count) count.textContent = cookie('bag') ?? '0';
 
 /* ---------- Bag and product page ---------- */
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const mini = $('[data-mini]');
+const openMini = (m) => {
+  if (!m) return;
+  const full = m.subtotal + m.left;
+  $('[data-mini-body]').innerHTML = `<div class="mini-line"><img src="/img/${esc(m.image)}-400.webp" width="96" height="120" alt=""><div><p class="font-bold">${esc(m.name)}</p><p>${esc(m.colour)}${m.qty > 1 ? `, ${m.qty}` : ''}</p><p class="font-bold mt-1">${inr(m.price * m.qty)}</p></div></div>
+    <div class="meter"><p>${m.left ? `<b>${inr(m.left)}</b> more and shipping is free` : '<b>Shipping is free</b> on this order'}</p><div><i data-fill></i></div></div>
+    ${m.other ? `<a class="mini-other" href="/p/${esc(m.other.slug)}?v=${esc(m.other.sku)}"><img src="/img/${esc(m.other.image)}-400.webp" width="64" height="80" alt=""><span><b>${esc(m.other.name)}, ${inr(m.other.price)}</b><br>${esc(m.other.tagline[0].toUpperCase() + m.other.tagline.slice(1))}</span></a>` : ''}`;
+  mini.showModal();
+  requestAnimationFrame(() => requestAnimationFrame(() => { $('[data-fill]').style.width = `${Math.min(100, (m.subtotal / full) * 100)}%`; }));
+};
+$$('[data-mini-close]').forEach((b) => b.addEventListener('click', () => mini.close()));
+mini?.addEventListener('click', (event) => { if (event.target === mini) mini.close(); });
+/* The picture drops into the bag counter, so the eye follows where the thing went. */
+const fly = () => {
+  const from = $('[data-gallery] img');
+  if (!from || calm || !from.animate) return;
+  const a = from.getBoundingClientRect();
+  const b = count.getBoundingClientRect();
+  const copy = from.cloneNode();
+  copy.className = 'fly';
+  Object.assign(copy.style, { left: `${a.left}px`, top: `${a.top}px`, width: `${a.width}px`, height: `${a.height}px` });
+  document.body.append(copy);
+  const s = 24 / a.width;
+  copy.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(${s})`, opacity: .2 }], { duration: 650, easing: 'cubic-bezier(.5, 0, .2, 1)' }).onfinish = () => copy.remove();
+};
 const add = $('[data-add]');
 if (add) {
   const button = $('button', add);
@@ -36,9 +62,11 @@ if (add) {
     button.disabled = true;
     const { ok, data } = await post('/cart/add', new FormData(add));
     button.disabled = false;
-    toast(ok ? 'Added to your bag.' : data.error);
-    if (ok) {
+    if (!ok) toast(data.error);
+    else {
+      fly();
       count.textContent = data.count;
+      openMini(data.mini);
       window.dataLayer.push({ ecommerce: null }, data.event);
     }
   });
@@ -97,7 +125,12 @@ const checkPin = async (pincode) => {
     if (!data.cod && cod.checked) $('[name=method][value=prepaid]').click();
   }
 };
-$('[data-pin]')?.addEventListener('submit', (event) => { event.preventDefault(); checkPin(event.target.pincode.value); });
+const pinForm = $('[data-pin]');
+if (pinForm) {
+  const keep = (v) => { try { if (v) localStorage.setItem('pin', v); return localStorage.getItem('pin') ?? ''; } catch { return ''; } };
+  pinForm.addEventListener('submit', (event) => { event.preventDefault(); keep(pinForm.pincode.value); checkPin(pinForm.pincode.value); });
+  if (/^[1-9]\d{5}$/.test(keep())) { pinForm.pincode.value = keep(); checkPin(keep()); } /* they told us once, so do not ask again */
+}
 
 /* ---------- Payment ---------- */
 const sheet = $('[data-sheet]');
@@ -268,6 +301,7 @@ if (story) {
     now += (target - now) * 0.14; /* follow the scroll with a little weight, and never take it over */
     if (Math.abs(target - now) < 0.0004) now = target;
     draw(Math.round(now * (TOTAL - 1)));
+    story.style.setProperty('--t', now.toFixed(3)); /* the sky behind the bag goes from dawn to dusk */
     ghost.style.transform = `translateX(${(0.5 - now) * 46}%)`;
     const active = Math.min(notes.length - 1, Math.floor(now * notes.length));
     notes.forEach((note, i) => note.classList.toggle('now', i === active));
@@ -292,6 +326,45 @@ if (story) {
   /* The main picture comes first. These frames wait until the page has finished loading. */
   const later = () => (window.requestIdleCallback ?? setTimeout)(begin);
   if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
+}
+
+/* ---------- Pack it first ---------- */
+const packer = $('[data-packer]');
+if (packer) {
+  const things = { laptop: ['Laptop and charger', 2.8], bottle: ['Water bottle', 1], book: ['Book', .6], phones: ['Headphones', 1.2], tees: ['3 T-shirts', 3], jeans: ['Jeans', 2.2], hoodie: ['Hoodie', 3.6], shoes: ['Spare shoes', 5.5], wash: ['Wash bag', 1.8], rain: ['Rain jacket', 1.6], camera: ['Camera', 2.6], towel: ['Towel', 2.2], more: ['3 more outfits', 8] };
+  const trips = { day: ['laptop', 'bottle', 'book', 'phones'], night: ['laptop', 'tees', 'jeans', 'wash', 'phones', 'bottle'], long: ['tees', 'jeans', 'hoodie', 'shoes', 'wash', 'rain', 'more', 'towel'] };
+  const chosen = new Set();
+  const stack = $('[data-stack]');
+  const chips = $('[data-chips]');
+  chips.innerHTML = Object.entries(things).map(([key, [name]]) => `<button type="button" aria-pressed="false" data-thing="${key}">${name}</button>`).join('');
+  stack.innerHTML = Object.entries(things).map(([key, [name]], i) => `<div data-in="${key}" class="c${i % 6}"><span>${name}</span></div>`).join('');
+  const draw = () => {
+    const litres = [...chosen].reduce((sum, key) => sum + things[key][1], 0);
+    const laptop = chosen.has('laptop');
+    const [slug, size, words] = !litres ? ['', 24, 'Pick a trip to start.']
+      : litres <= 5.5 && !laptop ? ['loop-6', 6, 'Fits the Loop 6 Sling. You do not need a backpack for this.']
+        : litres <= 24 ? ['ridge-24', 24, litres < 12 ? 'Fits the Ridge 24 with half the bag still free.' : 'Fits the Ridge 24. Nothing left behind.']
+          : litres <= 38 ? ['haul-38', 38, laptop ? 'Fits the Haul 38, but it has no laptop sleeve. Carry the laptop in a Ridge 24.' : 'Fits the Haul 38 and still counts as cabin baggage on most airlines.']
+            : ['haul-38', 38, 'Too much for any one of our bags. Take out the shoes?'];
+    chips.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', chosen.has(b.dataset.thing)));
+    stack.querySelectorAll('div').forEach((d) => { d.style.height = chosen.has(d.dataset.in) ? `${(things[d.dataset.in][1] / Math.max(size, litres)) * 100}%` : '0'; });
+    $('[data-litres]').textContent = Math.round(litres);
+    $('[data-verdict]').textContent = words;
+    packer.dataset.size = slug;
+    const go = $('[data-pick]');
+    go.href = slug ? `${go.dataset.base ?? ''}/p/${slug}` : `${go.dataset.base ?? ''}/bags`;
+    go.textContent = slug ? 'See this bag' : 'See the bags';
+  };
+  const pick = (name) => { chosen.clear(); trips[name].forEach((k) => chosen.add(k)); $$('[data-trip]').forEach((b) => b.classList.toggle('on', b.dataset.trip === name)); draw(); };
+  $$('[data-trip]').forEach((b) => b.addEventListener('click', () => pick(b.dataset.trip)));
+  chips.addEventListener('click', (event) => {
+    const key = event.target.dataset.thing;
+    if (!key) return;
+    if (!chosen.delete(key)) chosen.add(key);
+    $$('[data-trip]').forEach((b) => b.classList.remove('on'));
+    draw();
+  });
+  new IntersectionObserver(([entry], self) => { if (entry.isIntersecting) { self.disconnect(); if (!chosen.size) pick('night'); } }, { threshold: .4 }).observe(packer);
 }
 
 /* ---------- Privacy choice, Google and Meta ---------- */

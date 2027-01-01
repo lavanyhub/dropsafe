@@ -78,7 +78,7 @@ def dress(text, admin):
         text = re.sub(r'(<main id="main">)', lambda m: m[1] + note, text, count=1)
         text = re.sub(r'<form method="post" action="[^"]*logout">.*?</form>', '', text, flags=re.S)
     else:
-        note = (f'<p class="bg-white text-center text-sm px-4 py-2">Browser demo of a PHP and MySQL shop. Payments are pretend. '
+        note = (f'<p class="bg-white text-center text-sm px-4 py-2">Browser demo of a PHP and MySQL shop. Payments are pretend, and the reviews are sample data. '
                 f'See <a class="underline" href="{BASE}/admin/">the dashboard</a>, <a class="underline" href="{REAL}">the real app</a> or <a class="underline" href="{CODE}">the code</a></p>')
         text = text.replace('<header class="top', note + '<header class="top', 1)
     boot = f'<script>window.DEMO={{base:{json.dumps(BASE)},admin:{json.dumps(admin)}}}</script><script src="{BASE}/demo.js" defer></script>'
@@ -93,7 +93,8 @@ for name in ('app.css', 'admin.css', 'app.js', 'admin.js'):
     with open(f'{OUT}/assets/{name}', encoding='utf-8') as f:
         text = f.read()
     with open(f'{OUT}/assets/{name}', 'w', encoding='utf-8') as f:
-        f.write(text.replace('url(/assets/', f'url({BASE}/assets/').replace('`/img/spin/', f'`{BASE}/img/spin/'))
+        f.write(text.replace('url(/assets/', f'url({BASE}/assets/').replace('`/img/spin/', f'`{BASE}/img/spin/')
+                .replace('src="/img/', f'src="{BASE}/img/').replace('href="/p/', f'href="{BASE}/p/').replace("go.dataset.base ?? ''", f"go.dataset.base ?? '{BASE}'"))
 data = subprocess.run(['php', f'{ROOT}/scripts/static_data.php'], capture_output=True, text=True, check=True).stdout
 with open(f'{ROOT}/scripts/static_demo.js', encoding='utf-8') as f:
     save('/demo.js', f'const SHOP = {data};\n' + f.read())

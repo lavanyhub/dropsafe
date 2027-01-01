@@ -1,12 +1,15 @@
 <?php use DropSafe\Core\View;
 
 $kinds = ['send_payment_link' => 'Send a payment link', 'remind_cod' => 'Remind about COD', 'ship_order' => 'Book the courier', 'pause_coupon' => 'Pause a code', 'reorder_stock' => 'Order more stock'];
-$data = compact('daily', 'week', 'funnel', 'sources', 'stock', 'attention', 'vitals', 'gap', 'latest'); ?>
+$data = compact('daily', 'week', 'funnel', 'sources', 'stock', 'attention', 'road', 'vitals', 'gap', 'latest'); ?>
 <div data-live="<?= View::e(json_encode($data)) ?>">
-<section class="hero"><div><h1>Sales this week</h1><p class="big" data-n="sales"><?= View::inr($week['sales']) ?></p>
-<p class="sub"><span data-n="change"></span></p>
+<section class="hero"><div class="sky"><div><h1>Sales this week</h1><p class="big" data-n="sales"><?= View::inr($week['sales']) ?></p>
+<p class="sub"><span data-n="change"></span></p></div>
 <dl><div><dt>Orders</dt><dd data-n="orders"></dd></div><div><dt>Average order</dt><dd data-n="average"></dd></div><div><dt>Cash on delivery</dt><dd data-n="cod"></dd></div></dl></div>
-<figure><figcaption>Sales per day, last 30 days</figcaption><svg data-chart="daily" role="img" aria-label="Sales per day for the last 30 days"></svg></figure></section>
+<figure><svg data-chart="daily" role="img" aria-label="Sales per day for the last 30 days, drawn as a skyline. Taller buildings sold more."></svg><figcaption>Each building is a day, as tall as its sales. <span data-n="windows"></span></figcaption></figure></section>
+
+<section class="card road"><div class="road-head"><h2>On the road now</h2><p class="key-row"><span class="box"></span> Parcel <span class="box bad"></span> Delivery failed <span class="box back"></span> Coming back</p></div>
+<div class="lanes"><div class="lane names" aria-hidden="true"><span></span><span>Packed in Hyderabad</span><span>On the way</span><span>At the door</span><span>Delivered, last 2 days</span></div><div data-list="road"></div></div></section>
 
 <div class="cols two"><div class="pile"><section class="card"><h2>Needs you</h2><ul class="todo" data-list="attention"></ul></section>
 <section class="card"><h2>Can you trust GA4 today?</h2><p class="big small" data-n="gap"></p><p data-n="gapText"></p><p><a href="/admin/growth">See what is missing</a></p></section></div>

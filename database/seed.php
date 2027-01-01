@@ -12,11 +12,11 @@ $catalogue = [
     ['haul-38', 'Haul 38 Duffel', 'Duffels', 'three days of clothes, one shoulder',
         'A 38 litre duffel that fits most cabin limits. The front pocket takes tickets and a charger, and the reinforced base handles wet platforms.',
         ['Capacity' => '38 L', 'Fits laptop' => 'No sleeve', 'Size' => '50 × 25 × 27 cm', 'Weight' => '720 g'], 720,
-        [['cobalt', 'Cobalt', '#2340D9', 2499, 18], ['moss', 'Moss', '#4A5A3A', 2499, 0]]],
+        [['cobalt', 'Cobalt', '#2340D9', 2499, 18], ['moss', 'Moss', '#4A5A3A', 2499, 0], ['marigold', 'Marigold', '#F0A01C', 2499, 14]]],
     ['loop-6', 'Loop 6 Sling', 'Slings', 'phone, power bank, passport',
         'A 6 litre sling that sits flat on your back and swings to the front at security. Two zips, no maze of pockets.',
         ['Capacity' => '6 L', 'Fits laptop' => 'Tablet, 11 inch', 'Size' => '33 × 10 × 22 cm', 'Weight' => '340 g'], 340,
-        [['graphite', 'Graphite', '#363A44', 1499, 30], ['cobalt', 'Cobalt', '#2340D9', 1499, 12]]],
+        [['graphite', 'Graphite', '#363A44', 1499, 30], ['cobalt', 'Cobalt', '#2340D9', 1499, 12], ['rani', 'Rani pink', '#C4215F', 1499, 16]]],
     ['nest-tech', 'Nest Tech Organiser', 'Organisers', 'every cable, findable in the dark',
         'A structured pouch for chargers, cables and drives. Opens flat so you can see everything at once.',
         ['Capacity' => '2.5 L', 'Fits laptop' => 'No', 'Size' => '25 × 9 × 15 cm', 'Weight' => '210 g'], 210,
@@ -55,7 +55,12 @@ if (in_array('--demo', $argv, true)) {
     $names = ['Asha Rao', 'Imran Khan', 'Neha Gupta', 'Karthik Reddy', 'Meera Nair', 'Dev Patel', 'Sana Shaikh', 'Arjun Das'];
     $pins = ['500081', '560038', '110016', '400053', '600042', '700091', '781001', '302015'];
     $cities = ['Hyderabad', 'Bengaluru', 'New Delhi', 'Mumbai', 'Chennai', 'Kolkata', 'Guwahati', 'Jaipur'];
-    $words = [5 => 'The zip really does open all the way. My 15.6 inch laptop fits with the charger.', 4 => 'Good bag, survived a wet week on the metro. I wish it came with a chest strap.', 3 => 'Nice fabric but the side pocket is tight for my big bottle.'];
+    $words = [ // by product, so nobody reviews a laptop sleeve on a sling
+        'ridge-24' => [5 => 'The zip really does open all the way. My 15.6 inch laptop fits with the charger.', 4 => 'Good bag, survived a wet week on the metro. I wish it came with a chest strap.', 3 => 'Nice fabric but the side pocket is tight for my big bottle.'],
+        'haul-38' => [5 => 'Three days in Coorg out of one bag, and it went in the overhead bin.', 4 => 'Carries well on the shoulder. Heavy once it is full, obviously.', 3 => 'Good bag, but I want a laptop sleeve in it.'],
+        'loop-6' => [5 => 'Phone, passport, power bank, and I forget I am wearing it.', 4 => 'Kept everything dry on the bike. The strap took a day to soften.', 3 => 'Too small for my water bottle.'],
+        'nest-tech' => [5 => 'I stopped buying new cables because I can finally find the old ones.', 4 => 'Opens flat on the train table. Could use one more loop.', 3 => 'My big laptop brick is a tight fit.'],
+    ];
     $total = 1400;
     $placed = 0;
     $returns = 0;
@@ -117,14 +122,22 @@ if (in_array('--demo', $argv, true)) {
                     }
                     $returns++;
                 }
-                if (!$bad && mt_rand(1, 9) === 1) {
+                if (!$bad && mt_rand(1, 7) === 1) {
                     $stars = [5, 5, 4, 4, 3][mt_rand(0, 4)];
+                    $slug = (string) $app->db->value('SELECT p.slug FROM order_items i JOIN variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id WHERE i.order_id = ? LIMIT 1', [$id]);
+                    $body = $words[$slug][$stars] ?? null;
+                    unset($words[$slug][$stars]); // everyone writes their own words
+                }
+                if (!$bad && isset($body, $stars)) {
                     $app->db->run('INSERT INTO reviews (product_id, order_id, rating, body, name, status)
                         SELECT v.product_id, i.order_id, ?, ?, ?, ? FROM order_items i JOIN variants v ON v.id = i.variant_id WHERE i.order_id = ?',
-                        [$stars, $words[$stars], strtok($order['name'], ' '), mt_rand(1, 4) === 1 ? 'pending' : 'approved', $id]);
+                        [$stars, $body, strtok($order['name'], ' '), $stars === 3 && $slug === 'loop-6' ? 'pending' : 'approved', $id]);
+                    unset($body);
                 }
             } elseif (mt_rand(1, 6) === 1) {
                 $app->orders->courierUpdate($awb, 'ndr');
+            } elseif ($ago > 3600) {
+                $app->orders->courierUpdate($awb, $ago > 6200 ? 'out_for_delivery' : 'in_transit');
             }
         }
         $app->db->run('UPDATE orders SET created_at = created_at - INTERVAL ? MINUTE, confirmed_at = confirmed_at - INTERVAL ? MINUTE,

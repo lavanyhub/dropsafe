@@ -29,6 +29,7 @@ final class CheckoutController extends Controller
 
         return Response::json([
             'count' => array_sum($cart),
+            'mini' => $this->mini($cart, $line, $qty),
             'event' => [
                 'event' => 'add_to_cart',
                 'ecommerce' => [
@@ -38,6 +39,31 @@ final class CheckoutController extends Controller
                 ],
             ],
         ]);
+    }
+
+    /** What the side panel shows after "Add to bag", with one bag that is not in the cart yet.
+     *  @param array<int,int> $cart
+     *  @param array<string,mixed> $line
+     *  @return array<string,mixed> */
+    private function mini(array $cart, array $line, int $qty): array
+    {
+        $lines = $this->app->catalogue->cartLines($cart);
+        $quote = $this->app->pricing->quote($lines, null, 'prepaid');
+        $have = array_column($lines, 'slug');
+        $other = null;
+        foreach (array_reverse($this->app->catalogue->all()) as $p) {
+            $free = array_filter($this->app->catalogue->available((int) $p['id']), static fn (int $n): bool => $n > 0);
+            if (!in_array($p['slug'], $have, true) && $free !== []) {
+                $v = array_values(array_filter($p['variants'], static fn (array $v): bool => isset($free[(int) $v['id']])))[0];
+                $other = ['name' => $p['name'], 'tagline' => $p['tagline'], 'slug' => $p['slug'], 'sku' => $v['sku'], 'image' => $v['image'], 'price' => (int) $v['price']];
+                break;
+            }
+        }
+
+        return [
+            'name' => $line['name'], 'colour' => $line['colour'], 'image' => $line['image'], 'qty' => $qty, 'price' => (int) $line['price'],
+            'subtotal' => $quote['subtotal'], 'left' => $quote['to_free_shipping'], 'other' => $other,
+        ];
     }
 
     public function update(): Response

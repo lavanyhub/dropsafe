@@ -19,6 +19,10 @@ final class ShopController extends Controller
             'stock' => $this->app->cache->remember('home_stock', 30, fn (): array => array_column($this->app->db->all(
                 'SELECT product_id, SUM(stock - reserved) free FROM variants GROUP BY product_id'
             ), 'free', 'product_id')),
+            'reviews' => $this->app->db->all("SELECT r.body, r.rating, r.name, p.name product, p.slug, MIN(v.image) image FROM reviews r
+                JOIN products p ON p.id = r.product_id JOIN order_items i ON i.order_id = r.order_id
+                JOIN variants v ON v.id = i.variant_id AND v.product_id = p.id WHERE r.status = 'approved'
+                GROUP BY r.id ORDER BY r.rating DESC, r.id DESC LIMIT 12"),
         ]);
     }
 

@@ -81,6 +81,23 @@ final class View
         return '₹' . $digits . ($paise % 100 ? sprintf('.%02d', $paise % 100) : '');
     }
 
+    /** A full-width photo: a wide cut for screens, and a tall one, framed again, for phones. */
+    public static function scene(string $name, string $alt, bool $priority = false): string
+    {
+        $out = '<picture>';
+        foreach (['avif', 'webp'] as $ext) {
+            $out .= "<source media=\"(max-aspect-ratio: 4/5)\" type=\"image/$ext\" srcset=\"/img/scene/$name-tall-640.$ext 640w, /img/scene/$name-tall-960.$ext 960w\" sizes=\"100vw\">"
+                . "<source type=\"image/$ext\" srcset=\"/img/scene/$name-1200.$ext 1200w, /img/scene/$name-1920.$ext 1920w\" sizes=\"100vw\">";
+        }
+
+        return $out . sprintf(
+            '<img src="/img/scene/%s-1200.webp" width="1920" height="1200" alt="%s" %s></picture>',
+            self::e($name),
+            self::e($alt),
+            $priority ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"'
+        );
+    }
+
     /** Responsive image with AVIF and WebP sources and fixed dimensions, so nothing shifts while loading. */
     public static function picture(string $name, string $alt, string $sizes, bool $priority = false): string
     {

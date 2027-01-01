@@ -88,7 +88,7 @@ final class Reports
     public function stock(): array
     {
         $rows = $this->db->all(
-            "SELECT v.id, v.sku, v.colour, v.hex, p.name, p.slug, v.price, v.stock, v.reserved,
+            "SELECT v.id, v.sku, v.colour, v.hex, v.image, p.name, p.slug, v.price, v.stock, v.reserved,
              COALESCE((SELECT SUM(i.qty) FROM order_items i JOIN orders o ON o.id = i.order_id WHERE i.variant_id = v.id
                AND o.confirmed_at >= UTC_TIMESTAMP() - INTERVAL 14 DAY
                AND o.status NOT IN ('refunded', 'refund_due', 'cancelled', 'rto', 'returned')), 0) sold14
@@ -107,6 +107,28 @@ final class Reports
         usort($rows, static fn (array $a, array $b): int => [$a['free'] > 0, $a['days'] ?? 9999] <=> [$b['free'] > 0, $b['days'] ?? 9999]);
 
         return $rows;
+    }
+
+    /** Parcels between our door and the customer's, by city.
+     *  @return list<array{city:string,count:int,parcels:list<array{id:string,state:string}>}> */
+    public function road(): array
+    {
+        $rows = $this->db->all(
+            "SELECT o.public_id id, o.city, IF(s.retry_on IS NOT NULL AND s.state = 'ndr', 'retry', s.state) state FROM shipments s
+             JOIN orders o ON o.id = s.order_id WHERE o.city <> '' AND (s.state NOT IN ('delivered', 'rto')
+             OR o.delivered_at > UTC_TIMESTAMP() - INTERVAL 2 DAY) ORDER BY o.id DESC LIMIT 120"
+        );
+        $cities = [];
+        foreach ($rows as $row) {
+            $cities[$row['city']][] = ['id' => $row['id'], 'state' => $row['state']];
+        }
+        uasort($cities, static fn (array $a, array $b): int => count($b) <=> count($a));
+
+        return array_map(
+            static fn (string $city, array $parcels): array => ['city' => $city, 'count' => count($parcels), 'parcels' => array_slice($parcels, 0, 14)],
+            array_slice(array_keys($cities), 0, 8),
+            array_slice(array_values($cities), 0, 8)
+        );
     }
 
     /** @return array<string,array<string,array{value:float,visits:int,ok:bool}>> */

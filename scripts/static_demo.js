@@ -89,7 +89,10 @@
       const qty = Math.min(5, Number(f.get('qty')) || 1);
       if (!item || item.free < 1) return [409, { error: 'That colour just sold out.' }];
       write((m) => { m.cart[item.id] = Math.min(5, item.free, (m.cart[item.id] ?? 0) + qty); });
-      return [200, { count: badge(), event: { event: 'add_to_cart' } }];
+      const q = quote('prepaid', '');
+      const have = new Set(cart().map((l) => l.slug));
+      const other = Object.values(SHOP.items).reverse().find((i) => i.free > 0 && !have.has(i.slug)) ?? null;
+      return [200, { count: badge(), mini: { ...item, qty, subtotal: q.subtotal, left: Math.max(0, SHOP.freeFrom - q.subtotal), other }, event: { event: 'add_to_cart' } }];
     },
     '/checkout/pincode': (f) => {
       const pin = f.get('pincode');

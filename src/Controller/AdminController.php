@@ -292,7 +292,7 @@ class AdminController extends Controller
 
         return [
             'daily' => $r->daily(30), 'week' => $r->headline(7), 'funnel' => $r->funnel(7), 'sources' => $r->sources(30),
-            'stock' => array_slice($r->stock(), 0, 9), 'attention' => $r->attention(), 'vitals' => $r->vitals(),
+            'stock' => array_slice($r->stock(), 0, 9), 'attention' => $r->attention(), 'road' => $r->road(), 'vitals' => $r->vitals(),
             'gap' => ['value' => $recon['gap'], 'ok' => $recon['ok'], 'site' => $recon['site'], 'ga4' => $recon['ga4']],
             'latest' => $this->app->db->all(
                 'SELECT public_id, name, total, status, channel, created_at FROM orders ORDER BY id DESC LIMIT 7'
