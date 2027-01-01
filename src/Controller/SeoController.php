@@ -22,8 +22,13 @@ final class SeoController extends Controller
 
     public function robots(): Response
     {
+        if ($this->app->config->get('APP_ENV') === 'staging') {
+            return Response::text("User-agent: *\nDisallow: /\n");
+        }
+
         return Response::text(implode("\n", [
             'User-agent: *', 'Disallow: /checkout', 'Disallow: /pay/', 'Disallow: /thank-you/', 'Disallow: /admin',
+            'Disallow: /track', 'Disallow: /review', 'Disallow: /link/',
             "Sitemap: {$this->app->url}/sitemap.xml", '',
         ]));
     }
@@ -62,8 +67,18 @@ final class SeoController extends Controller
         return Response::text("$xml</channel></rss>", 'application/xml');
     }
 
+    /** For the uptime monitor: not just "is PHP alive" but "can we take an order". */
     public function health(): Response
     {
-        return Response::json(['ok' => (int) $this->app->db->value('SELECT 1') === 1]);
+        $db = $this->app->db;
+        $checks = [
+            'database' => (int) $db->value('SELECT 1') === 1,
+            'worker' => !$db->value('SELECT 1 FROM outbox WHERE sent_at IS NULL AND attempts < 6
+                AND available_at < UTC_TIMESTAMP() - INTERVAL 15 MINUTE LIMIT 1'),
+            'disk' => disk_free_space($this->app->root) > 200_000_000,
+        ];
+        $ok = !in_array(false, $checks, true);
+
+        return Response::json(['ok' => $ok, 'checks' => $checks], $ok ? 200 : 503);
     }
 }

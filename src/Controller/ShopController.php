@@ -15,6 +15,10 @@ final class ShopController extends Controller
             'description' => 'Backpacks, duffels and organisers. Live stock, free shipping from ₹1,499, COD available.',
             'products' => $this->app->catalogue->all(),
             'canonical' => '/',
+            'pageName' => 'home',
+            'stock' => $this->app->cache->remember('home_stock', 30, fn (): array => array_column($this->app->db->all(
+                'SELECT product_id, SUM(stock - reserved) free FROM variants GROUP BY product_id'
+            ), 'free', 'product_id')),
         ]);
     }
 
@@ -24,6 +28,7 @@ final class ShopController extends Controller
         if ($product === null) {
             return $this->notFound();
         }
+        $this->count('view');
         $free = $this->app->catalogue->available((int) $product['id']);
         $variant = $product['variants'][0];
         foreach ($product['variants'] as $candidate) {
@@ -39,6 +44,7 @@ final class ShopController extends Controller
             'product' => $product,
             'variant' => $variant,
             'free' => $free,
+            'reviews' => $this->app->catalogue->reviews((int) $product['id']),
             'rating' => $this->app->catalogue->rating((int) $product['id']),
             'arm' => $this->app->experiment->expose('pdp_delivery_promise', $this->app->session->visitor()),
             'event' => [
@@ -64,6 +70,14 @@ final class ShopController extends Controller
 
     public function notFound(): Response
     {
+        $path = rtrim(rawurldecode((string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH)), '/');
+        $to = $this->app->db->value('SELECT to_path FROM redirects WHERE from_path = ?', [$path]);
+        if (is_string($to)) {
+            $this->app->db->run('UPDATE redirects SET hits = hits + 1 WHERE from_path = ?', [$path]);
+
+            return Response::redirect($to, 301);
+        }
+
         return $this->page('message', [
             'title' => 'Page not found | Nomara',
             'heading' => 'This page has moved on',

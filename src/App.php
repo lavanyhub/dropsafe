@@ -4,24 +4,36 @@ declare(strict_types=1);
 
 namespace DropSafe;
 
+use DropSafe\Agent\ClaudeBrain;
+use DropSafe\Agent\OpsAgent;
+use DropSafe\Agent\RuleBrain;
+use DropSafe\Agent\Toolbox;
 use DropSafe\Core\Cache;
 use DropSafe\Core\Config;
 use DropSafe\Core\Database;
 use DropSafe\Core\RateLimiter;
 use DropSafe\Core\Session;
 use DropSafe\Core\View;
+use DropSafe\Integration\AmazonSeller;
+use DropSafe\Integration\Courier;
+use DropSafe\Integration\Ga4;
+use DropSafe\Integration\Mailer;
 use DropSafe\Integration\MetaCapi;
 use DropSafe\Integration\PaymentGateway;
 use DropSafe\Integration\RazorpayGateway;
-use DropSafe\Integration\Shiprocket;
 use DropSafe\Integration\SimulatedGateway;
 use DropSafe\Integration\WhatsApp;
+use DropSafe\Service\AmazonSync;
+use DropSafe\Service\Audit;
 use DropSafe\Service\Catalogue;
+use DropSafe\Service\Emails;
 use DropSafe\Service\Experiment;
+use DropSafe\Service\Links;
 use DropSafe\Service\Orders;
 use DropSafe\Service\Outbox;
 use DropSafe\Service\Pricing;
 use DropSafe\Service\Reconciler;
+use DropSafe\Service\Reports;
 use DropSafe\Service\RtoRisk;
 use DropSafe\Service\Stock;
 use DropSafe\Service\Webhooks;
@@ -45,12 +57,27 @@ final class App
     public readonly Reconciler $reconciler;
     public readonly MetaCapi $capi;
     public readonly WhatsApp $whatsapp;
-    public readonly Shiprocket $courier;
+    public readonly Courier $courier;
+    public readonly Ga4 $ga4;
+    public readonly Links $links;
+    public readonly Stock $stock;
+    public readonly Emails $emails;
+    public readonly Audit $audit;
+    public readonly Reports $reports;
+    public readonly AmazonSeller $amazon;
+    public readonly AmazonSync $amazonSync;
+    public readonly OpsAgent $agent;
+    public readonly bool $production;
     public readonly string $url;
 
     public function __construct(public readonly string $root, ?string $dsn = null)
     {
         $c = $this->config = new Config("$root/.env");
+        $this->production = $c->get('APP_ENV') === 'production';
+        $key = $c->get('APP_KEY');
+        if ($this->production && strlen($key) < 32) {
+            throw new \RuntimeException('APP_KEY is missing. Run: php bin/console key');
+        }
         $this->url = rtrim($c->get('APP_URL', 'http://localhost:8080'), '/');
         $this->db = new Database(
             $dsn ?? $c->get('DB_DSN', 'mysql:host=127.0.0.1;dbname=dropsafe;charset=utf8mb4'),
@@ -64,26 +91,75 @@ final class App
         $this->limiter = new RateLimiter($this->db, $this->cache);
         $this->gateway = $c->has('RAZORPAY_KEY_ID')
             ? new RazorpayGateway($c->get('RAZORPAY_KEY_ID'), $c->get('RAZORPAY_KEY_SECRET'))
-            : new SimulatedGateway($log);
+            // In production a missing key must break payments loudly, never fall back to pretend money.
+            : ($this->production ? new RazorpayGateway('', '') : new SimulatedGateway($log, $this->url));
         $this->catalogue = new Catalogue($this->db, $this->cache);
         $this->pricing = new Pricing($c->int('FREE_SHIPPING_FROM', 1499) * 100, $c->int('SHIPPING_FEE', 79) * 100);
         $this->outbox = new Outbox($this->db);
         $this->orders = new Orders(
             $this->db,
-            new Stock($this->db),
+            $this->stock = new Stock($this->db),
             $this->pricing,
             new RtoRisk(),
             $this->outbox,
             $this->gateway,
             $c->int('RESERVATION_MINUTES', 15)
         );
-        $this->webhooks = new Webhooks($this->db, $this->orders, $c->get('RAZORPAY_WEBHOOK_SECRET'));
+        $hook = $c->get('RAZORPAY_WEBHOOK_SECRET');
+        $this->webhooks = new Webhooks(
+            $this->db,
+            $this->orders,
+            $this->production && $hook === 'local_webhook_secret' ? '' : $hook
+        );
         $this->experiment = new Experiment($this->db);
         $this->reconciler = new Reconciler($this->db);
         $version = $c->get('META_GRAPH_VERSION');
-        $this->capi = new MetaCapi($c->get('META_PIXEL_ID'), $c->get('META_CAPI_TOKEN'), $version, $log);
+        $this->capi = new MetaCapi(
+            $c->get('META_PIXEL_ID'),
+            $c->get('META_CAPI_TOKEN'),
+            $version,
+            $log,
+            $c->get('META_TEST_CODE')
+        );
         $this->whatsapp = new WhatsApp($c->get('WHATSAPP_PHONE_ID'), $c->get('WHATSAPP_TOKEN'), $version, $log);
-        $this->courier = new Shiprocket($c->get('SHIPROCKET_TOKEN'));
+        $this->courier = new Courier(
+            $c->get('SHIPROCKET_EMAIL'),
+            $c->get('SHIPROCKET_PASSWORD'),
+            $c->get('PICKUP_PINCODE', '500081'),
+            $this->cache
+        );
+        $this->ga4 = new Ga4($c->get('GA4_MEASUREMENT_ID'), $c->get('GA4_API_SECRET'), $log);
+        $this->links = new Links($this->url, $key !== '' ? $key : 'local-only-key');
+        $this->audit = new Audit($this->db);
+        $this->reports = new Reports($this->db);
+        $this->emails = new Emails($this->db, new Mailer([
+            'host' => $c->get('SMTP_HOST'), 'port' => $c->int('SMTP_PORT', 587), 'user' => $c->get('SMTP_USER'),
+            'pass' => $c->get('SMTP_PASS'), 'from' => $c->get('MAIL_FROM', 'hello@nomara.example'),
+        ], $log), $this->view, $this->links);
+        $this->amazon = new AmazonSeller(
+            $c->get('AMAZON_CLIENT_ID'),
+            $c->get('AMAZON_CLIENT_SECRET'),
+            $c->get('AMAZON_REFRESH_TOKEN'),
+            $c->get('AMAZON_SELLER_ID'),
+            $this->cache,
+            $c->get('AMAZON_API_URL', 'https://sellingpartnerapi-eu.amazon.com'),
+            $c->get('AMAZON_AUTH_URL', 'https://api.amazon.com/auth/o2/token')
+        );
+        $this->amazonSync = new AmazonSync($this->db, $this->orders, $this->amazon);
+        $this->agent = new OpsAgent(
+            $this->db,
+            new Toolbox($this->db, $this->reports, $this->reconciler),
+            $c->has('ANTHROPIC_API_KEY') ? new ClaudeBrain(
+                $c->get('ANTHROPIC_API_KEY'),
+                $c->get('AGENT_MODEL', 'claude-haiku-5-5'),
+                $c->get('ANTHROPIC_BASE_URL', 'https://api.anthropic.com')
+            ) : new RuleBrain(),
+            $this->orders,
+            $this->outbox,
+            $this->courier,
+            $this->links,
+            $this->audit
+        );
     }
 
     /** @return array<string,callable(array<string,mixed>):void> */
@@ -95,10 +171,23 @@ final class App
                 $url = "$this->url/thank-you/{$order['public_id']}";
                 $this->capi->send(MetaCapi::event($order, $this->orders->lines((int) $order['id']), $url));
             },
-            'whatsapp' => fn (array $p) => $this->whatsapp->send(
-                $this->orders->byId((int) $p['order_id']),
-                (string) $p['template']
-            ),
+            'ga4_purchase' => function (array $p): void {
+                $order = $this->orders->byId((int) $p['order_id']);
+                if ($order['browser_tracked_at'] === null) {
+                    $this->ga4->send(Ga4::purchase($order, $this->orders->lines((int) $order['id'])));
+                }
+            },
+            'email' => function (array $p): void {
+                $order = $this->orders->byId((int) $p['order_id']);
+                $this->emails->send((string) $p['template'], $order, $this->orders->lines((int) $order['id']));
+            },
+            'whatsapp' => function (array $p): void {
+                $order = $this->orders->byId((int) $p['order_id']);
+                // Marketing needs permission. Order updates do not.
+                if ($order['phone'] !== '' && ($p['template'] !== 'abandoned_cart' || $order['marketing_ok'])) {
+                    $this->whatsapp->send($order, (string) $p['template']);
+                }
+            },
             'refund' => function (array $p): void {
                 $this->gateway->refund((string) $p['payment_id'], (int) $p['amount']);
                 $this->db->run(
