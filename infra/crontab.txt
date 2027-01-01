@@ -1,0 +1,9 @@
+# crontab -e on the server, then change /home/USER/shop to your base folder.
+* * * * *    php /home/USER/shop/current/bin/console work   >> /home/USER/shop/shared/var/log/cron.log 2>&1
+* * * * *    php /home/USER/shop/current/bin/console expire >> /home/USER/shop/shared/var/log/cron.log 2>&1
+*/5 * * * *  php /home/USER/shop/current/bin/console amazon >> /home/USER/shop/shared/var/log/cron.log 2>&1
+30 2 * * *   php /home/USER/shop/current/bin/console agent --mail >> /home/USER/shop/shared/var/log/cron.log 2>&1
+45 3 * * *   php /home/USER/shop/current/bin/console cleanup >> /home/USER/shop/shared/var/log/cron.log 2>&1
+15 2 * * *   /home/USER/shop/current/scripts/backup.sh >> /home/USER/shop/shared/var/log/cron.log 2>&1
+0 4 * * 0    /home/USER/shop/current/scripts/restore_test.sh >> /home/USER/shop/shared/var/log/cron.log 2>&1
+0 * * * *    python3 /home/USER/shop/current/scripts/sheets_sync.py >> /home/USER/shop/shared/var/log/cron.log 2>&1

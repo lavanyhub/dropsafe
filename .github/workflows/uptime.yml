@@ -1,0 +1,15 @@
+# A second pair of eyes. GitHub runs this late at busy times, so also use a free monitor with 1-minute checks.
+name: uptime
+on: { schedule: [{ cron: "*/10 * * * *" }], workflow_dispatch: {} }
+permissions: { issues: write }
+jobs:
+  check:
+    if: vars.SITE_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - env: { GH_TOKEN: "${{ github.token }}", REPO: "${{ github.repository }}", SITE: "${{ vars.SITE_URL }}" }
+        run: |
+          for try in 1 2 3; do curl -fsS --max-time 10 "$SITE/health" && exit 0; sleep 20; done
+          open=$(gh issue list -R "$REPO" --state open --search "Shop is down in:title" --json number -q length)
+          [ "$open" -gt 0 ] || gh issue create -R "$REPO" --title "Shop is down" --body "$SITE/health failed three times at $(date -u)."
+          exit 1

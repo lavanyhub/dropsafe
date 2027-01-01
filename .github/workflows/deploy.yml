@@ -1,0 +1,42 @@
+# main goes to staging by itself. Production waits for a person: in GitHub, Settings > Environments > production,
+# add yourself under "Required reviewers".
+# Each environment needs: SSH_HOST, SSH_USER, SSH_PORT, SSH_KEY, SSH_KNOWN_HOSTS (secrets) and BASE_DIR, SITE_URL (variables).
+name: deploy
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: deploy, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: "8.3", extensions: "pdo_mysql, gd" }
+      - run: composer install --no-dev --optimize-autoloader --no-progress
+      - run: tar -czf release.tar.gz bin database public scripts src vendor views composer.json
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: release.tar.gz }
+  staging:
+    needs: build
+    environment: staging
+    runs-on: ubuntu-latest
+    steps: &ship
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: release }
+      - env:
+          KEY: ${{ secrets.SSH_KEY }}
+          HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+          PORT: ${{ secrets.SSH_PORT }}
+          BASE: ${{ vars.BASE_DIR }}
+          SITE: ${{ vars.SITE_URL }}
+        run: |
+          install -m 700 -d ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/key && chmod 600 ~/.ssh/key && printf '%s\n' "$HOSTS" > ~/.ssh/known_hosts
+          scp -i ~/.ssh/key -P "$PORT" release.tar.gz scripts/deploy.sh "$TARGET:$BASE/"
+          ssh -i ~/.ssh/key -p "$PORT" "$TARGET" "bash '$BASE/deploy.sh' '$BASE/release.tar.gz' '$BASE' '$SITE/health'"
+  production:
+    needs: staging
+    environment: production
+    runs-on: ubuntu-latest
+    steps: *ship

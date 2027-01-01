@@ -1,5 +1,6 @@
-name: ci
-on: [push, pull_request]
+name: checks
+on: { push: { branches: ["**"] }, pull_request: {} }
+permissions: { contents: read }
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -11,10 +12,20 @@ jobs:
         options: --health-cmd="mysqladmin ping" --health-interval=5s --health-retries=20
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: shivammathur/setup-php@v2
-        with: { php-version: "8.3", extensions: "pdo_mysql, redis, pcntl" }
+        with: { php-version: "8.3", extensions: "pdo_mysql, redis, pcntl, gd" }
       - run: composer install --no-progress
-      - run: composer audit
+      - name: Known problems in libraries
+        run: composer audit
       - run: composer lint
       - run: composer test
         env: { RAZORPAY_WEBHOOK_SECRET: ci_secret }
+      - name: Attack the running shop
+        env: { DB_DSN: "mysql:host=127.0.0.1;dbname=dropsafe_test;charset=utf8mb4", RAZORPAY_WEBHOOK_SECRET: ci_secret }
+        run: |
+          php bin/console migrate --fresh && php bin/console seed
+          php -S localhost:8080 -t public public/index.php &
+          sleep 2 && python3 scripts/security_check.py http://localhost:8080
+      - name: Passwords or keys left in the code
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest detect --source /repo --redact

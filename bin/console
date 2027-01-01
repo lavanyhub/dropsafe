@@ -4,37 +4,46 @@
 declare(strict_types=1);
 
 use DropSafe\App;
+use DropSafe\Core\Migrator;
+use DropSafe\Service\Preflight;
 
 require __DIR__ . '/../vendor/autoload.php';
 
 $root = dirname(__DIR__);
-$app = new App($root);
 $command = $argv[1] ?? 'help';
+if ($command === 'key') {
+    exit('APP_KEY=' . bin2hex(random_bytes(32)) . "\n");
+}
+$app = new App($root);
 
 switch ($command) {
     case 'migrate':
-        foreach ($app->db->all('SHOW TABLES') as $row) {
-            if (($argv[2] ?? '') !== '--fresh') {
-                exit("Tables already exist. Use: bin/console migrate --fresh (this erases all data)\n");
+        $migrator = new Migrator($app->db, "$root/database/migrations");
+        if (($argv[2] ?? '') === '--fresh') {
+            if ($app->production) {
+                exit("Refused: --fresh erases every order, so it never runs in production.\n");
             }
-            $app->db->pdo->exec('SET FOREIGN_KEY_CHECKS = 0; DROP TABLE `' . array_values($row)[0] . '`');
+            $migrator->dropEverything();
         }
-        $app->db->pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        $app->db->pdo->exec((string) file_get_contents("$root/database/schema.sql"));
-        echo "Schema ready.\n";
+        $done = $migrator->run();
+        echo $done === [] ? "Nothing to do.\n" : 'Applied: ' . implode(', ', $done) . "\n";
         break;
     case 'seed':
+        if ($app->production) {
+            exit("Refused: sample data never goes into production.\n");
+        }
         require "$root/database/seed.php";
         break;
     case 'admin':
-        $email = $argv[2] ?? exit("Usage: bin/console admin you@example.com\n");
-        $password = bin2hex(random_bytes(6));
+        $email = strtolower($argv[2] ?? exit("Usage: bin/console admin you@example.com [owner|staff]\n"));
+        $role = ($argv[3] ?? 'owner') === 'staff' ? 'staff' : 'owner';
+        $password = rtrim(strtr(base64_encode(random_bytes(15)), '+/', 'xy'), '=');
         $app->db->run(
-            'INSERT INTO admins (email, password_hash) VALUES (?, ?)
-             ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash)',
-            [$email, password_hash($password, PASSWORD_ARGON2ID)]
+            'INSERT INTO admins (email, password_hash, role) VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), role = VALUES(role), totp_secret = NULL',
+            [$email, password_hash($password, PASSWORD_ARGON2ID), $role]
         );
-        echo "Admin $email, password $password (shown once)\n";
+        echo "$role $email, password $password (shown once)\n";
         break;
     case 'expire':
         echo $app->orders->expireHolds() . " expired holds released.\n";
@@ -42,6 +51,41 @@ switch ($command) {
     case 'work':
         echo $app->outbox->work($app->outboxHandlers(), 200) . " messages processed.\n";
         break;
+    case 'agent':
+        $run = $app->agent->run();
+        $open = $app->db->all("SELECT kind, target, qty, reason FROM agent_actions WHERE status = 'proposed' ORDER BY id DESC LIMIT 8");
+        $text = $run['summary'] . "\n";
+        foreach ($open as $a) {
+            $text .= "- {$a['kind']} {$a['target']}" . ($a['qty'] ? " x{$a['qty']}" : '') . ": {$a['reason']}\n";
+        }
+        echo "[{$run['brain']}] $text";
+        if (in_array('--mail', $argv, true) && $app->config->has('OWNER_EMAIL')) {
+            $app->emails->brief($app->config->get('OWNER_EMAIL'), $text);
+        }
+        break;
+    case 'amazon':
+        if (!$app->amazon->isLive()) {
+            exit("Amazon keys are not set, so nothing was synced.\n");
+        }
+        echo json_encode($app->amazonSync->run()) . "\n";
+        break;
+    case 'cleanup':
+        // Keep personal data only as long as it has a job to do.
+        $a = $app->db->run('UPDATE orders SET ip = NULL, user_agent = NULL, fbp = NULL, fbc = NULL, ga_client_id = NULL
+            WHERE ip IS NOT NULL AND created_at < UTC_TIMESTAMP() - INTERVAL 30 DAY')->rowCount();
+        $b = $app->db->run('DELETE FROM outbox WHERE sent_at < UTC_TIMESTAMP() - INTERVAL 60 DAY')->rowCount();
+        $c = $app->db->run('DELETE FROM web_vitals WHERE created_at < UTC_TIMESTAMP() - INTERVAL 60 DAY')->rowCount();
+        $app->db->run('DELETE FROM rate_hits WHERE expires_at < UTC_TIMESTAMP()');
+        echo "Cleared tracking ids on $a orders, $b old messages, $c speed records.\n";
+        break;
+    case 'preflight':
+        $blocked = 0;
+        foreach ((new Preflight($app))->run() as $check) {
+            // The first release has no admin yet, and sign-in enforces two steps by itself, so that one does not stop a deploy.
+            $blocked += (int) (!$check['ok'] && $check['level'] === 'must' && $check['name'] !== 'Every admin uses two steps');
+            printf("%-5s %-38s %s\n", $check['ok'] ? 'ok' : ($check['level'] === 'must' ? 'FIX' : 'later'), $check['name'], $check['ok'] ? '' : $check['fix']);
+        }
+        exit($blocked > 0 && $app->production ? 1 : 0);
     case 'import-ga4': // CSV export with columns: transaction id, revenue
         $file = fopen($argv[2] ?? exit("Usage: bin/console import-ga4 file.csv\n"), 'r');
         fgetcsv($file, null, ',', '"', '');
@@ -72,5 +116,7 @@ switch ($command) {
         require "$root/scripts/race.php";
         break;
     default:
-        echo "Commands: migrate [--fresh], seed, admin <email>, expire, work, import-ga4 <csv>, reconcile, race\n";
+        echo "Setup:     key, migrate [--fresh], seed [--demo], admin <email> [owner|staff], preflight\n";
+        echo "Cron:      work, expire, agent [--mail], amazon, cleanup\n";
+        echo "Reports:   import-ga4 <csv>, reconcile, race\n";
 }
