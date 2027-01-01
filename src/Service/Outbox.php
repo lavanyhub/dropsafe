@@ -14,14 +14,15 @@ final class Outbox
     {
     }
 
-    /** @param array<string,mixed> $payload */
-    public function add(string $topic, string $dedupeKey, array $payload, int $delayMinutes = 0): void
+    /** @param array<string,mixed> $payload
+     *  @return bool false when this message was already queued once */
+    public function add(string $topic, string $dedupeKey, array $payload, int $delayMinutes = 0): bool
     {
-        $this->db->run(
+        return $this->db->run(
             'INSERT IGNORE INTO outbox (topic, dedupe_key, payload, available_at)
              VALUES (?, ?, ?, UTC_TIMESTAMP() + INTERVAL ? MINUTE)',
             [$topic, $dedupeKey, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE), $delayMinutes]
-        );
+        )->rowCount() === 1;
     }
 
     /**

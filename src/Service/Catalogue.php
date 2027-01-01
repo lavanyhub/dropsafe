@@ -33,6 +33,82 @@ final class Catalogue
         });
     }
 
+    /** @return array<string,string> slug => name */
+    public function categories(): array
+    {
+        $names = array_unique(array_column($this->all(), 'category'));
+
+        return array_combine(array_map(self::slug(...), $names), $names);
+    }
+
+    /** @return list<string> */
+    public function colours(): array
+    {
+        $names = array_unique(array_merge(...array_map(static fn (array $p): array => array_column($p['variants'], 'colour'), $this->all())));
+        sort($names);
+
+        return $names;
+    }
+
+    /**
+     * Search and filters. MySQL's full-text index finds the words, and every word must match.
+     *
+     * @param array{q:string,category:string,colour:string,max:int,stock:bool,sort:string} $filter
+     * @return list<array<string,mixed>> products, each with the colour to show first and the units left
+     */
+    public function search(array $filter): array
+    {
+        $where = ['p.active = 1'];
+        $args = [];
+        // Letters and digits only, so the operators of full-text search cannot be typed in.
+        $words = array_slice(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($filter['q']), -1, PREG_SPLIT_NO_EMPTY) ?: [], 0, 6);
+        foreach ($words as $word) {
+            $stem = mb_strlen($word) > 4 && str_ends_with($word, 's') ? mb_substr($word, 0, -1) : $word; // "backpacks" finds "backpack"
+            $where[] = '(MATCH (p.name, p.category, p.tagline, p.description) AGAINST (? IN BOOLEAN MODE) OR v.colour LIKE ? OR p.name LIKE ?)';
+            array_push($args, "+$stem*", "$stem%", "%$stem%");
+        }
+        $categories = $this->categories();
+        foreach (
+            [['p.category = ?', $categories[$filter['category']] ?? ''], ['v.colour = ?', $filter['colour']],
+                ['v.price <= ?', $filter['max'] > 0 ? $filter['max'] * 100 : '']] as [$rule, $value]
+        ) {
+            if ($value !== '') {
+                $where[] = $rule;
+                $args[] = $value;
+            }
+        }
+        if ($filter['stock']) {
+            $where[] = 'v.stock - v.reserved > 0';
+        }
+        $rows = $this->db->all('SELECT v.id, v.product_id, v.stock - v.reserved AS free FROM variants v JOIN products p ON p.id = v.product_id
+            WHERE ' . implode(' AND ', $where) . ' ORDER BY v.id', $args);
+        $hits = [];
+        foreach ($rows as $row) {
+            $hits[(int) $row['product_id']][(int) $row['id']] = (int) $row['free'];
+        }
+        $found = [];
+        foreach ($this->all() as $p) {
+            $free = $hits[(int) $p['id']] ?? [];
+            if ($free === []) {
+                continue;
+            }
+            $colours = array_values(array_filter($p['variants'], static fn (array $v): bool => isset($free[(int) $v['id']])));
+            usort($colours, static fn (array $a, array $b): int => ($free[(int) $b['id']] > 0) <=> ($free[(int) $a['id']] > 0));
+            $found[] = $p + ['shown' => $colours[0], 'left' => array_sum($free)];
+        }
+        $way = ['low' => 1, 'high' => -1][$filter['sort']] ?? 0;
+        if ($way !== 0) {
+            usort($found, static fn (array $a, array $b): int => $way * ($a['shown']['price'] <=> $b['shown']['price']));
+        }
+
+        return $found;
+    }
+
+    public static function slug(string $name): string
+    {
+        return trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+    }
+
     /** @return array<string,mixed>|null */
     public function find(string $slug): ?array
     {

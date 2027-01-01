@@ -39,7 +39,10 @@ final class Preflight
             $later('Meta pixel and server events', $c->has('META_PIXEL_ID') && $c->has('META_CAPI_TOKEN'), 'Add the pixel id and token.'),
             $later('GA4 and Tag Manager', $c->has('GTM_ID') && $c->has('GA4_API_SECRET'), 'Import infra/gtm-container.json, then add the ids.'),
             $later('Search Console', $c->has('GOOGLE_SITE_VERIFICATION'), 'Add the verification code, then submit the sitemap.'),
-            $later('Amazon', $this->app->amazon->isLive(), 'Add the Selling Partner API keys.'),
+            $later('Return pickups', $c->has('WAREHOUSE_ADDRESS') && $c->has('WAREHOUSE_PHONE'), 'Add the warehouse name, phone, address, city and state.'),
+            $later('Amazon', $this->app->markets['amazon']->isLive(), 'Add the Selling Partner API keys.'),
+            $later('Flipkart', $this->app->markets['flipkart']->isLive(), 'Add the seller API keys, then the FSN of each colour.'),
+            $later('Content calendar', $c->has('NOTION_TOKEN'), 'Add a Notion token and a data source id.'),
             $later('AI agent', $c->has('ANTHROPIC_API_KEY'), 'Optional. Without a key the agent uses fixed rules.'),
         ];
     }
