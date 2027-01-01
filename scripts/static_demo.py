@@ -3,7 +3,7 @@
 Every page is fetched from the real PHP app. Only the steps after "Add to bag" are played in the browser, by demo.js.
   python3 scripts/static_demo.py http://localhost:8080 https://lavanyhub.github.io/dropsafe site
 Needs ADMIN_EMAIL and ADMIN_PASSWORD of a sample admin, for the read-only dashboard."""
-import html, http.cookiejar, json, os, re, shutil, subprocess, sys, time
+import html, http.cookiejar, json, os, re, shutil, subprocess, sys
 import urllib.error, urllib.parse, urllib.request
 
 SHOP, SITE, OUT = sys.argv[1].rstrip('/'), sys.argv[2].rstrip('/'), sys.argv[3]
@@ -71,11 +71,10 @@ def save(path, text):
 
 def dress(text, admin):
     """Says what this copy is, and adds the script that plays the server's part."""
-    day = time.strftime('%-d %B %Y')
     if admin:
         real = any(f'<title>{t} |' in text for t in ('Real data', 'Training'))
         kind = ' of real, published orders' if real else ' with made-up sample data'
-        note = (f'<p class="flash">Read-only copy{kind}, built on {day}. The buttons work in the real app. '
+        note = (f'<p class="flash">Read-only copy{kind}. The buttons work in the real app. '
                 f'<a href="{CODE}">See the code</a></p>')
         text = re.sub(r'(<main id="main">)', lambda m: m[1] + note, text, count=1)
         text = re.sub(r'<form method="post" action="[^"]*logout">.*?</form>', '', text, flags=re.S)
