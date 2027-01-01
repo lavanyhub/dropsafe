@@ -14,8 +14,9 @@ final class WhatsApp
     ) {
     }
 
-    /** @param array<string,mixed> $order */
-    public function send(array $order, string $template): void
+    /** @param array<string,mixed> $order
+     *  @param string|null $second the second blank in the template, the order number when left out */
+    public function send(array $order, string $template, ?string $second = null): void
     {
         $message = [
             'messaging_product' => 'whatsapp',
@@ -28,7 +29,7 @@ final class WhatsApp
                     'type' => 'body',
                     'parameters' => [
                         ['type' => 'text', 'text' => $order['name']],
-                        ['type' => 'text', 'text' => $order['public_id']],
+                        ['type' => 'text', 'text' => $second ?? $order['public_id']],
                     ],
                 ]],
             ],

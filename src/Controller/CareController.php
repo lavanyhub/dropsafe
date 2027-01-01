@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace DropSafe\Controller;
 
 use DropSafe\Core\Response;
+use DropSafe\Service\CheckoutError;
+use DropSafe\Service\Returns;
 
 /** What a customer can do after buying: follow, confirm, cancel, review, and stop marketing email. */
 final class CareController extends Controller
@@ -36,7 +38,19 @@ final class CareController extends Controller
         }
         $notice = '';
         if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $problem = 'That is no longer possible for this order.';
+            if ($this->post('do') === 'retry') {
+                $phone = substr((string) preg_replace('/\D/', '', $this->post('phone')), -10);
+                $problem = $this->app->orders->retryDelivery(
+                    (int) $order['id'],
+                    $this->post('date'),
+                    $phone,
+                    mb_substr($this->post('note'), 0, 150),
+                    $this->app->courier
+                );
+            }
             $done = match ($this->post('do')) {
+                'retry' => $problem === '',
                 'confirm' => $this->app->orders->confirmCod($publicId),
                 'cancel' => $order['channel'] === 'site' && $this->app->orders->cancel((int) $order['id']),
                 default => false,
@@ -44,7 +58,7 @@ final class CareController extends Controller
             if ($done && $this->post('do') === 'cancel') {
                 $this->app->audit->log(null, 'customer.cancel', $publicId, '', $this->ip());
             }
-            $notice = $done ? 'Done. Your order is updated.' : 'That is no longer possible for this order.';
+            $notice = $done ? 'Done. Your order is updated.' : $problem;
             $order = $this->app->orders->byPublicId($publicId);
         }
         $id = (int) $order['id'];
@@ -53,7 +67,66 @@ final class CareController extends Controller
             'title' => 'Your order | Nomara', 'noindex' => true, 'order' => $order, 'notice' => $notice,
             'lines' => $this->app->orders->lines($id), 'timeline' => $this->app->orders->timeline($id),
             'shipment' => $this->app->db->one('SELECT * FROM shipments WHERE order_id = ?', [$id]),
+            'returns' => $this->app->returns->forOrder($id), 'canReturn' => $this->app->returns->returnable($id) !== [],
         ]);
+    }
+
+    public function return(string $publicId): Response
+    {
+        $order = $this->allowed('track', $publicId);
+        $left = $order === null ? [] : $this->app->returns->returnable((int) $order['id']);
+        if ($left === []) {
+            return $this->note('This order cannot be returned', 'Returns are open for ' . Returns::WINDOW_DAYS . ' days after delivery.');
+        }
+        $error = '';
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $items = [];
+            foreach (array_keys($left) as $variant) {
+                $items[$variant] = (int) $this->post("qty_$variant");
+            }
+            try {
+                $id = $this->app->returns->request((int) $order['id'], $items, $this->post('reason'), $this->post('note'), $this->post('upi'));
+                $this->app->audit->log(null, 'customer.return', (string) $id, $publicId, $this->ip());
+
+                return Response::redirect($this->app->links->track($publicId));
+            } catch (CheckoutError $e) {
+                $error = $e->getMessage();
+            }
+        }
+
+        return $this->page('return', [
+            'title' => 'Return something | Nomara', 'noindex' => true, 'left' => $left, 'error' => $error, 'reasons' => Returns::REASONS,
+            'lines' => $this->app->orders->lines((int) $order['id']), 'cash' => $order['gateway_payment_id'] === null,
+        ], $error === '' ? 200 : 422);
+    }
+
+    /** The reply never says whether an address is already on the list. */
+    public function newsletter(): Response
+    {
+        $email = $this->post('email');
+        $ok = filter_var($email, FILTER_VALIDATE_EMAIL) !== false && strlen($email) <= 160;
+        if ($ok && $this->app->limiter->allow('news:' . $this->ip(), 5, 600)) {
+            $this->app->campaigns->ask($email);
+        }
+        $text = $ok ? 'Almost there. Press the link in the email we sent you.' : 'Please check your email address.';
+
+        return $this->wantsJson() ? Response::json(['text' => $text], $ok ? 200 : 422) : $this->note($ok ? 'Check your inbox' : 'That did not work', $text);
+    }
+
+    public function join(): Response
+    {
+        $email = (string) base64_decode(strtr($this->query('e'), '-_', '+/'), true);
+        if ($email === '' || !$this->app->links->valid('join', $email, $this->query('k'))) {
+            return $this->note('This link is not valid', 'Please sign up again at the bottom of any page.');
+        }
+        // Mail scanners open links by themselves, so only a press of the button counts as a yes.
+        if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+            $this->app->campaigns->confirm($email);
+
+            return $this->note('You are on the list', 'Your first-order code is in your inbox.');
+        }
+
+        return $this->page('join', ['title' => 'Confirm your email | Nomara', 'noindex' => true]);
     }
 
     public function review(string $publicId): Response

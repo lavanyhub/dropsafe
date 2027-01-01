@@ -22,6 +22,38 @@ final class ShopController extends Controller
         ]);
     }
 
+    /** Every bag, or one kind. Filtered views are for people, so search engines are pointed at the plain page. */
+    public function bags(string $category = ''): Response
+    {
+        $categories = $this->app->catalogue->categories();
+        if ($category !== '' && !isset($categories[$category])) {
+            return $this->notFound();
+        }
+        $colours = $this->app->catalogue->colours();
+        $filter = [
+            'q' => mb_substr($this->query('q'), 0, 60), 'category' => $category,
+            'colour' => in_array($this->query('colour'), $colours, true) ? $this->query('colour') : '',
+            'max' => max(0, min(100000, (int) $this->query('max'))), 'stock' => $this->query('stock') === '1',
+            'sort' => in_array($this->query('sort'), ['low', 'high'], true) ? $this->query('sort') : '',
+        ];
+        $products = $this->app->catalogue->search($filter);
+        $name = $categories[$category] ?? 'All bags';
+        $items = array_map(fn (array $p, int $i): array => $this->ga4Item($p['shown'] + ['name' => $p['name'], 'category' => $p['category']])
+            + ['index' => $i], $products, array_keys($products));
+        $filtered = $filter['q'] . $filter['colour'] . $filter['sort'] !== '' || $filter['max'] > 0 || $filter['stock'];
+
+        return $this->page('bags', [
+            'title' => "$name with live stock | Nomara",
+            'description' => "$name for work and travel. See what is in stock right now, in every colour. Free shipping on orders of ₹1,499 and above.",
+            'canonical' => $category === '' ? '/bags' : "/bags/$category",
+            'noindex' => $filtered,
+            'heading' => $name, 'category' => $category, 'categories' => $categories, 'colours' => $colours,
+            'filter' => $filter, 'filtered' => $filtered, 'products' => $products,
+            'event' => $products === [] ? null : ['event' => 'view_item_list', 'search_term' => $filter['q'],
+                'ecommerce' => ['item_list_id' => $category ?: 'all', 'item_list_name' => $name, 'items' => $items]],
+        ]);
+    }
+
     public function product(string $slug): Response
     {
         $product = $this->app->catalogue->find($slug);

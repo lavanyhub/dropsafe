@@ -31,7 +31,7 @@ $boot = 'document.documentElement.classList.add("js");window.dataLayer=window.da
   <div class="wrap flex items-center justify-between h-16">
     <a href="/" class="wide text-xl leading-none py-3">nomara</a>
     <nav class="flex items-center gap-5 sm:gap-7 text-sm">
-      <a href="/#bags" class="link">Shop</a>
+      <a href="/bags" class="link">Shop</a>
       <a href="/track" class="link">Track order</a>
       <a href="/checkout" class="link">Bag <span data-count class="tabular-nums">0</span></a>
     </nav>
@@ -40,7 +40,8 @@ $boot = 'document.documentElement.classList.add("js");window.dataLayer=window.da
 <main id="main"><?= $content ?></main>
 <footer class="bg-ink text-white mt-28">
   <div class="wrap py-12 grid gap-8 sm:grid-cols-2 text-sm">
-    <div><p class="wide text-2xl">nomara</p><p class="mt-3 text-white/75 max-w-sm">A fictional brand. This shop is a portfolio project by Lavany Sharma, and no real order is taken.</p></div>
+    <div><p class="wide text-2xl">nomara</p><p class="mt-3 text-white/75 max-w-sm">A fictional brand. This shop is a portfolio project by Lavany Sharma, and no real order is taken.</p>
+    <form method="post" action="/newsletter" data-news class="mt-6 max-w-sm"><label class="font-bold" for="news">Restock news by email</label><div class="flex mt-2"><input id="news" class="field text-ink" type="email" name="email" autocomplete="email" required><button class="btn bg-cobalt shrink-0 px-5 hover:bg-white hover:text-ink">Sign up</button></div><p role="status" data-news-out class="mt-2 min-h-[1.5rem]"></p></form></div>
     <ul class="sm:justify-self-end grid gap-1"><li>Free shipping on orders of ₹1,499 and above</li><li>7-day returns</li><li><a class="link" href="/track">Track your order</a></li><li><button class="link" data-consent-open>Privacy choices</button></li></ul>
   </div>
 </footer>

@@ -88,7 +88,7 @@ final class AdminShopController extends AdminController
 
             return $this->admin('coupons', 'Discount codes', [
                 'rows' => $this->app->db->all(
-                    "SELECT c.*, COALESCE(SUM(o.total), 0) sales, COALESCE(SUM(o.discount), 0) given FROM coupons c
+                    "SELECT c.*, COALESCE(SUM(o.total - o.refunded), 0) sales, COALESCE(SUM(o.discount), 0) given FROM coupons c
                      LEFT JOIN orders o ON o.coupon_code = c.code AND o.confirmed_at IS NOT NULL GROUP BY c.code ORDER BY c.code"
                 ),
             ]);
@@ -205,7 +205,11 @@ final class AdminShopController extends AdminController
                 if ($price < 100 || $stock < 0 || $stock > 100000) {
                     throw new CheckoutError("Check the price and stock of {$v['colour']}.");
                 }
-                $db->run('UPDATE variants SET price = ? WHERE id = ?', [$price, $id]);
+                $fsn = strtoupper($this->post("fsn_$id"));
+                if ($fsn !== '' && preg_match('/^[A-Z0-9]{13,16}$/', $fsn) !== 1) {
+                    throw new CheckoutError('A Flipkart product id has 13 to 16 letters and numbers.');
+                }
+                $db->run('UPDATE variants SET price = ?, flipkart_fsn = ? WHERE id = ?', [$price, $fsn ?: null, $id]);
                 if (!$this->app->stock->setOwned($id, $stock)) {
                     throw new CheckoutError("{$v['colour']} has {$v['reserved']} units promised to customers, so stock cannot go below that.");
                 }

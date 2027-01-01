@@ -8,6 +8,7 @@ use DropSafe\Core\Response;
 use DropSafe\Integration\Courier;
 use DropSafe\Integration\Signature;
 use DropSafe\Service\CheckoutError;
+use DropSafe\Service\India;
 use DropSafe\Service\OutOfStock;
 
 final class CheckoutController extends Controller
@@ -73,6 +74,7 @@ final class CheckoutController extends Controller
             'quote' => $this->quote('prepaid', $this->post('coupon')),
             'error' => $error,
             'old' => $_POST,
+            'states' => India::STATES,
             'arm' => $lines === [] ? 'A' : $this->app->experiment->expose('checkout_prepaid_saving', $session->visitor()),
             'event' => $lines === [] ? null : [
                 'event' => 'begin_checkout',
@@ -102,14 +104,14 @@ final class CheckoutController extends Controller
         } catch (\RuntimeException $e) {
             error_log('Courier rates: ' . $e->getMessage());
 
-            return Response::json(['serves' => true, 'cod' => true, 'text' => '']); // a courier outage must not block a sale
+            return Response::json(['serves' => true, 'cod' => true, 'text' => '', 'state' => India::stateFor($pin)]); // a courier outage must not block a sale
         }
         if ($prepaid === null) {
             return Response::json(['serves' => false, 'cod' => false, 'text' => 'Sorry, no courier reaches this PIN code yet.']);
         }
         $arrives = (new \DateTimeImmutable('now', new \DateTimeZone('Asia/Kolkata')))->modify('+' . ($prepaid['days'] + 2) . ' days');
 
-        return Response::json(['serves' => true, 'cod' => $cod !== null, 'text' => 'Arrives by ' . $arrives->format('D, j M')
+        return Response::json(['serves' => true, 'cod' => $cod !== null, 'state' => India::stateFor($pin), 'text' => 'Arrives by ' . $arrives->format('D, j M')
             . ($cod === null ? '. Online payment only here.' : '.')]);
     }
 
@@ -127,6 +129,8 @@ final class CheckoutController extends Controller
             'email' => $this->post('email'),
             'phone' => substr((string) preg_replace('/\D/', '', $this->post('phone')), -10),
             'address' => $this->post('address'),
+            'city' => $this->post('city'),
+            'state' => $this->post('state'),
             'pincode' => $this->post('pincode'),
         ];
         [$field, $error] = match (true) {
@@ -135,6 +139,8 @@ final class CheckoutController extends Controller
             preg_match('/^[6-9]\d{9}$/', $buyer['phone']) !== 1 => ['phone', 'Please enter a 10-digit Indian mobile number.'],
             filter_var($buyer['email'], FILTER_VALIDATE_EMAIL) === false => ['email', 'Please check your email address.'],
             mb_strlen($buyer['address']) < 8 || mb_strlen($buyer['address']) > 300 => ['address', 'Please enter your full address.'],
+            mb_strlen($buyer['city']) < 2 || mb_strlen($buyer['city']) > 80 => ['city', 'Please enter your city or town.'],
+            !in_array($buyer['state'], India::STATES, true) => ['state', 'Please pick your state.'],
             !$this->deliverable($buyer['pincode'], $method === 'cod') => ['pincode', $method === 'cod'
                 ? 'Cash on delivery is not available at this PIN code. Please pay online.'
                 : 'Sorry, no courier reaches this PIN code yet.'],

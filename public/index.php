@@ -5,6 +5,7 @@ declare(strict_types=1);
 use DropSafe\App;
 use DropSafe\Controller\AdminController;
 use DropSafe\Controller\AdminOpsController;
+use DropSafe\Controller\AdminReturnsController;
 use DropSafe\Controller\AdminShopController;
 use DropSafe\Controller\CareController;
 use DropSafe\Controller\CheckoutController;
@@ -36,6 +37,8 @@ $path = rawurldecode((string) parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH));
 
 $routes = [
     'GET /' => [ShopController::class, 'home'],
+    'GET /bags' => [ShopController::class, 'bags'],
+    'GET /bags/{slug}' => [ShopController::class, 'bags'],
     'GET /p/{slug}' => [ShopController::class, 'product'],
     'GET /product.php' => [ShopController::class, 'legacy'],
     'POST /cart/add' => [CheckoutController::class, 'add'],
@@ -56,6 +59,11 @@ $routes = [
     'POST /track' => [CareController::class, 'find'],
     'GET /track/{slug}' => [CareController::class, 'track'],
     'POST /track/{slug}' => [CareController::class, 'track'],
+    'GET /return/{slug}' => [CareController::class, 'return'],
+    'POST /return/{slug}' => [CareController::class, 'return'],
+    'POST /newsletter' => [CareController::class, 'newsletter'],
+    'GET /join' => [CareController::class, 'join'],
+    'POST /join' => [CareController::class, 'join'],
     'GET /review/{slug}' => [CareController::class, 'review'],
     'POST /review/{slug}' => [CareController::class, 'review'],
     'GET /unsubscribe' => [CareController::class, 'unsubscribe'],
@@ -76,6 +84,8 @@ $routes = [
     'GET /admin/orders' => [AdminController::class, 'orders'],
     'POST /admin/orders' => [AdminController::class, 'act'],
     'GET /admin/orders/{slug}' => [AdminController::class, 'order'],
+    'GET /admin/returns' => [AdminReturnsController::class, 'returns'],
+    'POST /admin/returns' => [AdminReturnsController::class, 'returns'],
     'GET /admin/products' => [AdminShopController::class, 'products'],
     'GET /admin/products/{slug}' => [AdminShopController::class, 'product'],
     'POST /admin/products/{slug}' => [AdminShopController::class, 'product'],
@@ -98,7 +108,7 @@ $view->share('baseUrl', $app->url);
 $view->share('config', $app->config);
 // A first visit to the home page needs no session, so it can come from memory here and from Cloudflare's edge.
 $edge = $method === 'GET' && $path === '/' && $_GET === [] && !isset($_COOKIE['__Host-ds']) && !isset($_COOKIE['ds']);
-$stateless = $edge || preg_match('#^/(webhooks/|sitemap|robots|feed/|health|vitals|unsubscribe)#', $path) === 1;
+$stateless = $edge || preg_match('#^/(webhooks/|sitemap|robots|feed/|health|vitals|unsubscribe|newsletter)#', $path) === 1;
 if (!$stateless) {
     $app->session->start($https);
     $utm = [];

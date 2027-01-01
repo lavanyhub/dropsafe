@@ -10,7 +10,7 @@ use DropSafe\Core\Cache;
  * Selling Partner API, written against Amazon's published models: Orders 2026-01-01 and Listings Items 2021-08-01.
  * India is served from the Europe endpoint.
  */
-final class AmazonSeller
+final class AmazonSeller implements Marketplace
 {
     public const INDIA = 'A21TJRUUN4KGV';
 
@@ -25,14 +25,18 @@ final class AmazonSeller
     ) {
     }
 
+    public function name(): string
+    {
+        return 'amazon';
+    }
+
     public function isLive(): bool
     {
         return $this->refreshToken !== '' && $this->clientId !== '' && $this->sellerId !== '';
     }
 
-    /** Orders changed since $since that we must ship ourselves.
-     *  @return list<array{id:string,status:string,items:array<string,int>,total:int}> */
-    public function orders(string $since): array
+    /** Amazon reports changes by time, so $open is not needed: cancelled and shipped orders come back by themselves. */
+    public function orders(string $since, array $open): array
     {
         $found = [];
         $query = ['lastUpdatedAfter' => $since, 'marketplaceIds' => self::INDIA, 'fulfilledBy' => 'MERCHANT', 'includedData' => 'PROCEEDS,FULFILLMENT'];
@@ -46,7 +50,12 @@ final class AmazonSeller
                 }
                 $found[] = [
                     'id' => (string) $order['orderId'],
-                    'status' => (string) ($order['fulfillment']['fulfillmentStatus'] ?? ''),
+                    'state' => match ((string) ($order['fulfillment']['fulfillmentStatus'] ?? '')) {
+                        'UNSHIPPED', 'PARTIALLY_SHIPPED' => 'open',
+                        'SHIPPED' => 'shipped',
+                        'CANCELLED' => 'cancelled',
+                        default => 'other',
+                    },
                     'items' => $items,
                     'total' => (int) round((float) ($order['proceeds']['grandTotal']['amount'] ?? 0) * 100),
                 ];
@@ -58,7 +67,16 @@ final class AmazonSeller
         return $found;
     }
 
-    public function setStock(string $sku, int $units): void
+    public function setStock(array $units): array
+    {
+        foreach ($units as $sku => $count) {
+            $this->sendStock((string) $sku, $count);
+        }
+
+        return array_map(strval(...), array_keys($units));
+    }
+
+    private function sendStock(string $sku, int $units): void
     {
         Http::patch(
             "$this->api/listings/2021-08-01/items/" . rawurlencode($this->sellerId) . '/' . rawurlencode($sku)

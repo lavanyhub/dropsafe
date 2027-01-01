@@ -11,7 +11,7 @@ final class SeoController extends Controller
 {
     public function sitemap(): Response
     {
-        $urls = ['/', ...array_map(static fn (array $p): string => "/p/{$p['slug']}", $this->app->catalogue->all())];
+        $urls = ['/', '/bags', ...array_map(static fn (string $c): string => "/bags/$c", array_keys($this->app->catalogue->categories())), ...array_map(static fn (array $p): string => "/p/{$p['slug']}", $this->app->catalogue->all())];
         $xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">';
         foreach ($urls as $path) {
             $xml .= '<url><loc>' . View::e($this->app->url . $path) . '</loc></url>';
@@ -28,7 +28,7 @@ final class SeoController extends Controller
 
         return Response::text(implode("\n", [
             'User-agent: *', 'Disallow: /checkout', 'Disallow: /pay/', 'Disallow: /thank-you/', 'Disallow: /admin',
-            'Disallow: /track', 'Disallow: /review', 'Disallow: /link/',
+            'Disallow: /track', 'Disallow: /return', 'Disallow: /join', 'Disallow: /review', 'Disallow: /link/',
             "Sitemap: {$this->app->url}/sitemap.xml", '',
         ]));
     }

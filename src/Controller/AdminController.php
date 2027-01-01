@@ -6,6 +6,7 @@ namespace DropSafe\Controller;
 
 use DropSafe\Core\Response;
 use DropSafe\Core\Totp;
+use DropSafe\Service\India;
 
 /** Sign-in, overview and orders. Every admin page goes through guard(). */
 class AdminController extends Controller
@@ -130,7 +131,7 @@ class AdminController extends Controller
                 'order' => $order, 'lines' => $this->app->orders->lines($id), 'rates' => $rates,
                 'pick' => \DropSafe\Integration\Courier::choose($rates),
                 'shipment' => $this->app->db->one('SELECT * FROM shipments WHERE order_id = ?', [$id]),
-                'timeline' => $this->app->orders->timeline($id),
+                'timeline' => $this->app->orders->timeline($id), 'returns' => $this->app->returns->forOrder($id),
                 'messages' => $this->app->db->all(
                     "SELECT topic, JSON_VALUE(payload, '$.template') template, sent_at, attempts, last_error FROM outbox
                      WHERE order_id = ? ORDER BY id",
@@ -155,6 +156,9 @@ class AdminController extends Controller
                     'verify' => $this->app->orders->confirmCod($public),
                     'ship' => $this->app->orders->dispatch($id, $this->app->courier),
                     'link' => $this->app->orders->sendPaymentLink($id, $this->app->links->track($public)) !== '',
+                    'refund_part' => $this->isOwner($admin) && $this->app->orders->refundPart($id, (int) round((float) $this->post('amount') * 100), 'goodwill'),
+                    'retry' => $this->app->orders->retryDelivery($id, $this->post('date'), '', 'Shop asked for a new attempt', $this->app->courier) === '',
+                    'address' => $this->fixAddress($order),
                     'cancel' => $this->isOwner($admin) && $this->app->orders->cancel($id),
                     default => false,
                 };
@@ -169,6 +173,19 @@ class AdminController extends Controller
         });
     }
 
+    /** Orders placed before city and state were asked for can be completed here, so the courier accepts them.
+     *  @param array<string,mixed> $order */
+    private function fixAddress(array $order): bool
+    {
+        $city = $this->post('city');
+        $state = $this->post('state');
+        if ($order['status'] !== 'confirmed' || mb_strlen($city) < 2 || mb_strlen($city) > 80 || !in_array($state, India::STATES, true)) {
+            return false;
+        }
+
+        return $this->app->db->run('UPDATE orders SET city = ?, state = ? WHERE id = ?', [$city, $state, $order['id']])->rowCount() === 1;
+    }
+
     public function export(): Response
     {
         return $this->guard(function (int $admin): Response {
@@ -178,9 +195,9 @@ class AdminController extends Controller
             }
             $sql = $what === 'orders'
                 ? 'SELECT public_id, channel, status, payment_method, subtotal/100 subtotal, discount/100 discount,
-                   shipping/100 shipping, total/100 total, coupon_code, utm_source, utm_medium, utm_campaign,
+                   shipping/100 shipping, total/100 total, refunded/100 refunded, city, state, coupon_code, utm_source, utm_medium, utm_campaign,
                    rto_score, created_at, confirmed_at FROM orders ORDER BY id'
-                : "SELECT email, MAX(name) name, COUNT(*) orders, SUM(total)/100 spent, MIN(confirmed_at) first_order,
+                : "SELECT email, MAX(name) name, COUNT(*) orders, SUM(total - refunded)/100 spent, MIN(confirmed_at) first_order,
                    MAX(confirmed_at) last_order, MAX(marketing_ok) may_email FROM orders
                    WHERE confirmed_at IS NOT NULL AND email <> '' GROUP BY email ORDER BY spent DESC";
             $this->app->audit->log($admin, "export.$what", '', '', $this->ip());

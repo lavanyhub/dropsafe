@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DropSafe\Controller;
 
 use DropSafe\Core\Response;
+use DropSafe\Integration\ShiprocketStatus;
 use DropSafe\Integration\Signature;
 
 final class HookController extends Controller
@@ -21,6 +22,7 @@ final class HookController extends Controller
         return Response::json(['result' => $out['result']], $out['status']);
     }
 
+    /** Shiprocket's own message format. It is sent once and never repeated, so bin/console parcels catches the misses. */
     public function courier(): Response
     {
         $secret = $this->app->config->get('COURIER_WEBHOOK_TOKEN');
@@ -29,12 +31,18 @@ final class HookController extends Controller
             return Response::json(['error' => 'unauthorised'], 401);
         }
         $body = json_decode((string) file_get_contents('php://input'), true) ?? [];
-        $state = (string) ($body['state'] ?? '');
-        if (!in_array($state, ['in_transit', 'ndr', 'delivered', 'rto'], true)) {
-            return Response::json(['error' => 'unknown state'], 422);
+        $awb = is_scalar($body['awb'] ?? null) ? (string) $body['awb'] : '';
+        $status = (int) ($body['shipment_status_id'] ?? $body['current_status_id'] ?? 0);
+        $state = ShiprocketStatus::state($status);
+        if ($awb === '' || $state === null) {
+            return Response::json(['result' => 'nothing to do']); // always 200: the courier tests the address with sample data
         }
+        // Return parcels have their own numbers, so the AWB decides which journey this is.
+        $result = $this->app->db->value('SELECT 1 FROM returns WHERE awb = ?', [$awb])
+            ? $this->app->returns->courierUpdate($awb, $state)
+            : $this->app->orders->courierUpdate($awb, $state, "$status " . (is_scalar($body['current_timestamp'] ?? null) ? $body['current_timestamp'] : ''));
 
-        return Response::json(['result' => $this->app->orders->courierUpdate((string) ($body['awb'] ?? ''), $state)]);
+        return Response::json(['result' => $result]);
     }
 
     /**

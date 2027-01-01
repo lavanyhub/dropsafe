@@ -28,18 +28,11 @@ $story = [
 <section id="bags" class="wrap pt-20 scroll-mt-4">
   <h2 class="wide text-3xl md:text-4xl rise">Four bags. No filler.</h2>
   <ul class="grid sm:grid-cols-2 gap-x-6 gap-y-14 mt-10">
-  <?php foreach ($products as $p) : $v = $p['variants'][0]; $left = (int) ($stock[$p['id']] ?? 0); ?>
-    <li class="rise"><a href="/p/<?= View::e($p['slug']) ?>" class="group block">
-      <div class="card-img"><?= View::picture($v['image'], "{$p['name']} in {$v['colour']}", '(min-width: 640px) 46vw, 92vw') ?></div>
-      <div class="flex justify-between gap-4 mt-4">
-        <div><h3 class="font-bold text-lg group-hover:underline underline-offset-4"><?= View::e($p['name']) ?></h3>
-        <p class="text-ink/75"><?= View::e(ucfirst($p['tagline'])) ?></p></div>
-        <p class="font-bold text-lg tabular-nums"><?= View::inr((int) $v['price']) ?></p>
-      </div>
-      <p class="flex items-center gap-2 mt-3 text-sm"><?php foreach ($p['variants'] as $c) : ?><svg class="dot" viewBox="0 0 16 16" role="img" aria-label="<?= View::e($c['colour']) ?>"><circle cx="8" cy="8" r="8" fill="<?= View::e($c['hex']) ?>"/></svg><?php endforeach ?><span class="ml-1"><?= $left === 0 ? 'Sold out' : ($left <= 10 ? "Only $left left" : 'In stock') ?></span></p>
-    </a></li>
+  <?php foreach ($products as $p) : $left = (int) ($stock[$p['id']] ?? 0); ?>
+    <li class="rise"><?= $view->partial('card', ['p' => $p, 'v' => $p['variants'][0], 'left' => $left, 'first' => false, 'sizes' => '(min-width: 640px) 46vw, 92vw', 'level' => 'h3']) ?></li>
   <?php endforeach ?>
   </ul>
+  <a class="btn btn-line mt-12" href="/bags">Search and filter</a>
 </section>
 <section class="wrap pt-28">
   <div class="bg-ink text-white p-8 md:p-14 grid lg:grid-cols-[1.1fr_1fr] gap-10 rise">
