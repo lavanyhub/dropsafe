@@ -43,12 +43,12 @@ final class RazorpayGateway implements PaymentGateway
         return ['id' => (string) $link['id'], 'url' => (string) $link['short_url']];
     }
 
-    public function refund(string $paymentId, int $paise): void
+    public function refund(string $paymentId, int $paise, string $key): void
     {
         Http::post(
             self::API . '/payments/' . rawurlencode($paymentId) . '/refund',
             ['amount' => $paise],
-            [],
+            ["X-Refund-Idempotency: $key"], // a retry after a timeout can never refund twice
             "$this->keyId:$this->keySecret"
         );
     }

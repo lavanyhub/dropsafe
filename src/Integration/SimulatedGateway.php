@@ -23,9 +23,9 @@ final class SimulatedGateway implements PaymentGateway
         return ['id' => $id, 'url' => "$this->baseUrl/link/" . substr($id, 6)];
     }
 
-    public function refund(string $paymentId, int $paise): void
+    public function refund(string $paymentId, int $paise, string $key): void
     {
-        file_put_contents("$this->logDir/refunds.log", "$paymentId $paise\n", FILE_APPEND | LOCK_EX);
+        file_put_contents("$this->logDir/refunds.log", "$paymentId $paise $key\n", FILE_APPEND | LOCK_EX);
     }
 
     public function secret(): string
