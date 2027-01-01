@@ -10,6 +10,7 @@ mariadb -e "CREATE DATABASE dropsafe CHARACTER SET utf8mb4; CREATE USER app@127.
   GRANT ALL ON dropsafe.* TO app@127.0.0.1; GRANT ALL ON dropsafe.* TO app@localhost;"
 php bin/console migrate
 php bin/console seed --demo
+php bin/console real-data
 rm -rf var/cache/* var/log/*
 mariadb-admin shutdown
 wait "$db"

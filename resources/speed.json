@@ -1,0 +1,45 @@
+{
+    "rows": 1067371,
+    "server": "MariaDB 10.11.14",
+    "load_seconds": 7.1,
+    "tuning_seconds": 1.6,
+    "when": "2027-01-01",
+    "questions": [
+        {
+            "name": "Sales per day for one month",
+            "before": 134.84,
+            "after": 32.64,
+            "read_before": 1066793,
+            "read_after": 172348,
+            "rows": 26,
+            "how": "The right index"
+        },
+        {
+            "name": "Ten best sellers of a week",
+            "before": 122.39,
+            "after": 9.74,
+            "read_before": 1066793,
+            "read_after": 45252,
+            "rows": 10,
+            "how": "The right index"
+        },
+        {
+            "name": "Everything one customer bought",
+            "before": 150.86,
+            "after": 3.1,
+            "read_before": 1066793,
+            "read_after": 2827,
+            "rows": 2827,
+            "how": "The right index"
+        },
+        {
+            "name": "Two years of daily sales",
+            "before": 357.01,
+            "after": 0.22,
+            "read_before": 1066793,
+            "read_after": 604,
+            "rows": 604,
+            "how": "A small daily summary table"
+        }
+    ]
+}

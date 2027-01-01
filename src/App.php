@@ -37,7 +37,9 @@ use DropSafe\Service\Outbox;
 use DropSafe\Service\Pricing;
 use DropSafe\Service\Reconciler;
 use DropSafe\Service\Reports;
+use DropSafe\Service\LateRisk;
 use DropSafe\Service\Returns;
+use DropSafe\Service\RealData;
 use DropSafe\Service\RtoRisk;
 use DropSafe\Service\Stock;
 use DropSafe\Service\Webhooks;
@@ -68,6 +70,7 @@ final class App
     public readonly Emails $emails;
     public readonly Audit $audit;
     public readonly Reports $reports;
+    public readonly RealData $real;
     /** @var array<string,Marketplace> */
     public readonly array $markets;
     public readonly MarketSync $marketSync;
@@ -144,6 +147,7 @@ final class App
         $this->links = new Links($this->url, $key !== '' ? $key : 'local-only-key');
         $this->audit = new Audit($this->db);
         $this->reports = new Reports($this->db);
+        $this->real = new RealData($this->db, $this->cache, new LateRisk("$root/resources/model.json"), $root);
         $this->emails = new Emails($this->db, new Mailer([
             'host' => $c->get('SMTP_HOST'), 'port' => $c->int('SMTP_PORT', 587), 'user' => $c->get('SMTP_USER'),
             'pass' => $c->get('SMTP_PASS'), 'from' => $c->get('MAIL_FROM', 'hello@nomara.example'),

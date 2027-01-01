@@ -18,13 +18,55 @@ $$('button[data-sure]').forEach((button) => button.addEventListener('click', (ev
   setTimeout(() => { delete button.dataset.armed; button.textContent = label; }, 5000);
 }));
 
+const shortDay = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const tip = document.createElement('div');
+tip.className = 'tip';
+document.body.append(tip);
+/* Days as a skyline at dusk: height is sales, and every lit window is an order. */
+const skyline = (svg, rows, { now = rows.length, left = '', right = '', money, name = '' }) => {
+    const W = svg.clientWidth;
+    const H = svg.clientHeight;
+    const top = Math.max(...rows.map((d) => d.sales), 100);
+    const step = W / rows.length;
+    const ground = H - 30;
+    const tall = ground - 34;
+    const peak = rows.reduce((a, b) => (b.sales > a.sales ? b : a));
+    const gap = Math.max(1, step * 0.08);
+    const w = step - gap;
+    const across = w > 20 ? 3 : w > 11 ? 2 : 1;
+    const pane = Math.min(5, (w / across) * 0.5);
+    const rowGap = pane * 1.9;
+    const heights = rows.map((d) => (d.sales ? Math.max(pane * 3, (d.sales / top) * tall) : 0));
+    const slots = heights.map((h) => Math.max(0, Math.floor((h - pane) / rowGap)) * across);
+    const each = Math.max(1, ...rows.map((d, i) => (slots[i] ? Math.ceil(d.orders / slots[i]) : 1)));
+    svg.innerHTML = `<rect x="-60" y="${ground}" width="${W + 120}" height="60" fill="#0f1330"/>${rows.map((d, i) => {
+      const h = heights[i];
+      const x = i * step + gap / 2;
+      const lit = Math.round(d.orders / each);
+      const order = [...Array(slots[i]).keys()].sort((a, b) => ((a * 37 + i * 11) % 101) - ((b * 37 + i * 11) % 101)).slice(0, lit);
+      const on = new Set(order);
+      const panes = [...Array(slots[i]).keys()].map((n) => `<rect x="${x + (w / across) * ((n % across) + 0.5) - pane / 2}" y="${ground - h + pane + Math.floor(n / across) * rowGap}" width="${pane}" height="${pane * 1.15}" fill="${on.has(n) ? '#FFC453' : '#333a78'}"/>`).join('');
+      const roof = i % 4 === 1 ? `<rect x="${x + w * 0.6}" y="${ground - h - 7}" width="${w * 0.24}" height="8"/>` : i % 5 === 2 ? `<rect x="${x + w * 0.45}" y="${ground - h - 12}" width="1.5" height="12"/>` : '';
+      return `<g data-i="${i}"><rect x="${i * step}" y="0" width="${step}" height="${H}" fill="transparent"/><g class="tower" fill="${i >= rows.length - now ? '#151A3B' : '#2b2f68'}">${h ? roof : ''}<rect x="${x}" y="${ground - h}" width="${w}" height="${h}"/>${panes}</g></g>`;
+    }).join('')}<text x="0" y="${H - 9}" fill="#fff">${left}</text><text x="${now < rows.length ? W - step * now + gap : W}" ${now < rows.length ? '' : 'text-anchor="end"'} y="${H - 9}" fill="#fff">${right}</text>
+    <text x="${Math.min(W - 40, Math.max(40, (rows.indexOf(peak) + 0.5) * step))}" y="${ground - tall - 16}" text-anchor="middle" fill="#fff" font-weight="700">${name || money(peak.sales)}</text>`;
+    $$('g[data-i]', svg).forEach((g) => {
+      const d = rows[g.dataset.i];
+      g.addEventListener('pointermove', (e) => {
+        tip.textContent = `${shortDay(d.day)}: ${money(d.sales)} from ${d.orders} ${d.orders === 1 ? 'order' : 'orders'}`;
+        tip.style.opacity = 1;
+        tip.style.left = `${Math.min(window.innerWidth - tip.offsetWidth - 8, e.clientX + 12)}px`;
+        tip.style.top = `${e.clientY - 44}px`;
+      });
+      g.addEventListener('pointerleave', () => { tip.style.opacity = 0; });
+    });
+  return each;
+};
+
 const live = $('[data-live]');
 if (live) {
   let data = JSON.parse(live.dataset.live);
   let known = null;
-  const tip = document.createElement('div');
-  tip.className = 'tip';
-  document.body.append(tip);
   const set = (name, text) => { const el = $(`[data-n=${name}]`); if (el) el.textContent = text; };
 
   const roll = (name, to, format) => {
@@ -41,48 +83,9 @@ if (live) {
     requestAnimationFrame(frame);
   };
 
-  /* The last 30 days as a skyline at dusk: height is sales, and every lit window is an order. */
   const chart = () => {
-    const svg = $('[data-chart=daily]');
-    const W = svg.clientWidth;
-    const H = svg.clientHeight;
-    const rows = data.daily;
-    const top = Math.max(...rows.map((d) => d.sales), 100);
-    const step = W / rows.length;
-    const ground = H - 30;
-    const tall = ground - 34;
-    const day = (d) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-    const peak = rows.reduce((a, b) => (b.sales > a.sales ? b : a));
-    const gap = Math.max(1, step * 0.08);
-    const w = step - gap;
-    const across = w > 20 ? 3 : w > 11 ? 2 : 1;
-    const pane = Math.min(5, (w / across) * 0.5);
-    const rowGap = pane * 1.9;
-    const heights = rows.map((d) => (d.sales ? Math.max(pane * 3, (d.sales / top) * tall) : 0));
-    const slots = heights.map((h) => Math.max(0, Math.floor((h - pane) / rowGap)) * across);
-    const each = Math.max(1, ...rows.map((d, i) => (slots[i] ? Math.ceil(d.orders / slots[i]) : 1)));
+    const each = skyline($('[data-chart=daily]'), data.daily, { now: 7, left: shortDay(data.daily[0].day), right: 'This week', money: inr });
     set('windows', each === 1 ? 'Each lit window is one order.' : `Each lit window is about ${each} orders.`);
-    svg.innerHTML = `<rect x="-60" y="${ground}" width="${W + 120}" height="60" fill="#0f1330"/>${rows.map((d, i) => {
-      const h = heights[i];
-      const x = i * step + gap / 2;
-      const lit = Math.round(d.orders / each);
-      const order = [...Array(slots[i]).keys()].sort((a, b) => ((a * 37 + i * 11) % 101) - ((b * 37 + i * 11) % 101)).slice(0, lit);
-      const on = new Set(order);
-      const panes = [...Array(slots[i]).keys()].map((n) => `<rect x="${x + (w / across) * ((n % across) + 0.5) - pane / 2}" y="${ground - h + pane + Math.floor(n / across) * rowGap}" width="${pane}" height="${pane * 1.15}" fill="${on.has(n) ? '#FFC453' : '#333a78'}"/>`).join('');
-      const roof = i % 4 === 1 ? `<rect x="${x + w * 0.6}" y="${ground - h - 7}" width="${w * 0.24}" height="8"/>` : i % 5 === 2 ? `<rect x="${x + w * 0.45}" y="${ground - h - 12}" width="1.5" height="12"/>` : '';
-      return `<g data-i="${i}"><rect x="${i * step}" y="0" width="${step}" height="${H}" fill="transparent"/><g class="tower" fill="${i >= rows.length - 7 ? '#151A3B' : '#2b2f68'}">${h ? roof : ''}<rect x="${x}" y="${ground - h}" width="${w}" height="${h}"/>${panes}</g></g>`;
-    }).join('')}<text x="0" y="${H - 9}" fill="#fff">${day(rows[0].day)}</text><text x="${W - step * 7 + gap}" y="${H - 9}" fill="#fff">This week</text>
-    <text x="${Math.min(W - 40, Math.max(40, (rows.indexOf(peak) + 0.5) * step))}" y="${ground - tall - 16}" text-anchor="middle" fill="#fff" font-weight="700">${inr(peak.sales)}</text>`;
-    $$('g[data-i]', svg).forEach((g) => {
-      const d = rows[g.dataset.i];
-      g.addEventListener('pointermove', (e) => {
-        tip.textContent = `${day(d.day)}: ${inr(d.sales)} from ${d.orders} ${d.orders === 1 ? 'order' : 'orders'}`;
-        tip.style.opacity = 1;
-        tip.style.left = `${Math.min(window.innerWidth - tip.offsetWidth - 8, e.clientX + 12)}px`;
-        tip.style.top = `${e.clientY - 44}px`;
-      });
-      g.addEventListener('pointerleave', () => { tip.style.opacity = 0; });
-    });
   };
 
   const widths = (root) => requestAnimationFrame(() => $$('[data-w]', root).forEach((el) => { el.style[el.dataset.p ?? 'width'] = `${el.dataset.w}%`; }));
@@ -138,4 +141,92 @@ if (live) {
       pulse.textContent = 'Connection lost. Trying again.';
     }
   }, 20000);
+}
+
+
+/* Bars drawn by the server grow when they come into view. */
+const grow = new IntersectionObserver((seen) => seen.forEach((e) => { if (e.isIntersecting) { $$('[data-wide]', e.target).forEach((el) => { el.style.width = `${el.dataset.wide}%`; }); grow.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+new Set($$('[data-wide]').map((el) => el.parentElement)).forEach((box) => grow.observe(box));
+const resize = (svg, draw) => { let wait; new ResizeObserver(() => { clearTimeout(wait); wait = setTimeout(draw, 120); }).observe(svg); };
+
+/* ---------- Real data: one month of real orders at a time ---------- */
+const real = $('[data-real]');
+if (real) {
+  const months = new Map();
+  JSON.parse(real.dataset.real).forEach(([day, orders, sales]) => {
+    const key = day.slice(0, 7);
+    if (key < '2017-01' || key > '2018-08') return; /* the first and last months hold only a few orders */
+    if (!months.has(key)) months.set(key, []);
+    months.get(key).push({ day, orders, sales });
+  });
+  const keys = [...months.keys()];
+  const slider = $('[data-month]');
+  slider.max = keys.length - 1;
+  slider.value = keys.indexOf('2017-11');
+  const reais = (c) => `R$ ${Math.round(c / 100).toLocaleString('en-IN')}`;
+  const put = (name, text) => { $(`[data-r=${name}]`).textContent = text; };
+  const draw = () => {
+    const key = keys[slider.value];
+    const rows = months.get(key);
+    const sales = rows.reduce((a, d) => a + d.sales, 0);
+    const orders = rows.reduce((a, d) => a + d.orders, 0);
+    const peak = rows.reduce((a, d) => (d.sales > a.sales ? d : a));
+    const title = new Date(`${key}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+    put('title', title);
+    slider.setAttribute('aria-valuetext', title);
+    put('sales', reais(sales));
+    put('orders', orders.toLocaleString('en-IN'));
+    put('average', reais(sales / orders));
+    put('peak', shortDay(peak.day));
+    const each = skyline($('[data-chart=real]'), rows, { left: shortDay(rows[0].day), right: shortDay(rows.at(-1).day), money: reais, name: key === '2017-11' ? 'Black Friday' : '' });
+    put('windows', each === 1 ? 'Each lit window is one order.' : `Each lit window is about ${each} orders.`);
+  };
+  slider.addEventListener('input', draw);
+  draw();
+  resize($('[data-chart=real]'), draw);
+}
+
+/* ---------- Training: how much does checking a few parcels catch? ---------- */
+const learn = $('[data-model]');
+if (learn) {
+  const m = JSON.parse(learn.dataset.model);
+  const put = (name, text) => { $(`[data-m=${name}]`).textContent = text; };
+  const svg = $('[data-chart=gain]');
+  const slider = $('[data-share]');
+  const late = m.gain.slice(1).map((v, i) => (v - m.gain[i]) * m.late);
+  const draw = () => {
+    const k = Number(slider.value);
+    const W = svg.clientWidth;
+    const H = svg.clientHeight;
+    const top = Math.max(...late);
+    const ground = H - 30;
+    const step = W / 100;
+    svg.innerHTML = `<rect x="-60" y="${ground}" width="${W + 120}" height="60" fill="#0f1330"/>${late.map((v, i) => `<rect x="${i * step + step * .12}" width="${step * .76}" y="${ground - (v / top) * (ground - 14)}" height="${(v / top) * (ground - 14)}" rx="${Math.min(3, step * .3)}" fill="${i < k ? '#FFC453' : '#ffffff59'}"/>`).join('')}
+      <line x1="${k * step}" x2="${k * step}" y1="0" y2="${ground}" stroke="#fff" stroke-width="2" stroke-dasharray="5 5"/><text x="0" y="${H - 9}" fill="#fff">Riskiest</text><text x="${W}" y="${H - 9}" text-anchor="end" fill="#fff">Safest</text>`;
+    put('share', k);
+    put('caught', Math.round(m.gain[k] * 100));
+    put('count', Math.round(m.gain[k] * m.late).toLocaleString('en-IN'));
+    put('checked', Math.floor((m.total * k) / 100).toLocaleString('en-IN'));
+    put('rule', `${Math.round(m.rule[k] * 100)}%`);
+    put('luck', `${k}%`);
+    slider.setAttribute('aria-valuetext', `${k} percent checked, ${Math.round(m.gain[k] * 100)} percent of late parcels caught`);
+  };
+  slider.addEventListener('input', draw);
+  draw();
+  resize(svg, draw);
+
+  const form = $('[data-try]');
+  const score = () => {
+    const km = Number(form.km.value);
+    const left = Number(form.left.value);
+    const own = { days_left: left, log_km: Math.log1p(km), pace: Math.log1p(km / Math.max(1, left)), days_used: Number(form.used.value) };
+    const z = m.inputs.reduce((sum, i) => sum + (i.weight * ((own[i.key] ?? i.mean) - i.mean)) / i.scale, m.intercept);
+    const rank = Math.max(0, Math.min(99, m.ranks.filter((r) => r < 1 / (1 + Math.exp(-z))).length - 1));
+    form.querySelectorAll('input').forEach((i) => { i.previousElementSibling.textContent = Number(i.value).toLocaleString('en-IN') + i.dataset.unit; });
+    put('rank', `${rank} of 100`);
+    put('say', `real parcels looked safer than this one. ${rank >= 90 ? 'Warn the customer, or send it with a faster courier.' : rank >= 70 ? 'Worth keeping an eye on.' : 'No need to worry.'}`);
+  };
+  form.addEventListener('input', score);
+  form.addEventListener('submit', (e) => e.preventDefault());
+  score();
 }

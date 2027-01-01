@@ -35,6 +35,9 @@ switch ($command) {
         }
         require "$root/database/seed.php";
         break;
+    case 'real-data': // real orders from Olist, for the Real data and Training pages
+        echo number_format($app->real->load()) . " real orders loaded, and the unseen ones scored.\n";
+        break;
     case 'demo': // public demo only: sample dates move to today, and the admin gets the host's password
         $password = $app->config->get('DEMO_ADMIN_PASSWORD');
         if ($app->config->get('APP_ENV') !== 'demo' || strlen($password) < 12) {
@@ -155,7 +158,7 @@ switch ($command) {
         require "$root/scripts/race.php";
         break;
     default:
-        echo "Setup:     key, migrate [--fresh], seed [--demo], admin <email> [owner|staff], preflight\n";
+        echo "Setup:     key, migrate [--fresh], seed [--demo], real-data, admin <email> [owner|staff], preflight\n";
         echo "Cron:      work, expire, agent [--mail], markets, parcels, campaigns, content, cleanup\n";
         echo "Reports:   import-ga4 <csv>, reconcile, race\n";
 }

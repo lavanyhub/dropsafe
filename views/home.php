@@ -24,7 +24,7 @@ $story = [
     ['Straps that share the load', 'Wide webbing, curved to sit away from your neck.'],
     ['Room for the big laptop', 'A padded sleeve holds 15.6 inches and keeps it off the floor.'],
 ]; ?>
-<div class="trip"><section class="scene dawn">
+<div class="trip" data-trip-scroll><p class="clock wide" data-clock aria-hidden="true">5:40 am</p><section class="scene dawn">
   <?= View::scene('platform', 'Cobalt blue Ridge 24 backpack on a wet railway platform at dawn, with a train coming in', true) ?>
   <div class="scene-in wrap"><div class="scene-text">
     <h1 class="wide">5:40&nbsp;am.<br>You are already gone.</h1>

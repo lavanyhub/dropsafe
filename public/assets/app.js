@@ -328,6 +328,67 @@ if (story) {
   if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
 }
 
+/* ---------- Light that follows the scroll ---------- */
+const trip = $('[data-trip-scroll]');
+if (trip && !calm) {
+  const scenes = $$('.scene', trip);
+  const clock = $('[data-clock]');
+  const hours = [340, 1090, 1305, 1420]; /* 5:40 am, 6:10 pm, 9:45 pm, 11:40 pm */
+  const next = $('[data-story]');
+  const skies = [['#bags', [255, 212, 130], [234, 238, 251]], ['.said', [234, 238, 251], [214, 205, 240]], ['.truth', [255, 205, 190], [234, 238, 251]]].map(([s, a, b]) => [$(s), a, b]).filter(([el]) => el);
+  const between = (v) => Math.max(0, Math.min(1, v));
+  const soft = (v) => v * v * (3 - 2 * v);
+  let queued = false;
+  const light = () => {
+    queued = false;
+    const vh = window.innerHeight;
+    const tops = [...scenes.slice(1), next].map((el) => between(1 - el.getBoundingClientRect().top / vh));
+    scenes.forEach((el, i) => {
+      el.style.setProperty('--in', i ? soft(tops[i - 1]).toFixed(3) : 1);
+      el.style.setProperty('--out', soft(tops[i]).toFixed(3));
+    });
+    clock.style.opacity = 1 - tops[3];
+    const passed = tops.slice(0, 3).reduce((a, b) => a + b, 0);
+    const leg = Math.min(2, Math.floor(passed));
+    const now = Math.round((hours[leg] + (hours[leg + 1] - hours[leg]) * (passed - leg)) / 5) * 5;
+    clock.textContent = `${((Math.floor(now / 60) + 11) % 12) + 1}:${String(now % 60).padStart(2, '0')} ${now < 720 ? 'am' : 'pm'}`;
+    for (const [el, from, to] of skies) {
+      const p = between(1 - el.getBoundingClientRect().top / vh);
+      if (p > 0) document.body.style.setProperty('--sky', `rgb(${from.map((c, i) => Math.round(c + (to[i] - c) * p)).join(' ')})`);
+    }
+  };
+  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(light); } };
+  window.addEventListener('scroll', ask, { passive: true });
+  window.addEventListener('resize', ask);
+  light();
+}
+/* A mouse wheel moves in steps. This turns each step into a glide. Touch, trackpads, keys and the scroll bar stay as they are. */
+if (!calm && matchMedia('(pointer: fine)').matches) {
+  const page = document.scrollingElement;
+  let goal = 0;
+  let at = 0;
+  let last = 0;
+  const glide = (t) => {
+    if (!last) return;
+    const k = 1 - Math.exp(-(t - last) / 110);
+    last = t;
+    at += (goal - at) * k;
+    const done = Math.abs(goal - at) < .6;
+    window.scrollTo({ top: done ? goal : at, behavior: 'instant' });
+    if (done) last = 0; else requestAnimationFrame(glide);
+  };
+  const stop = () => { last = 0; };
+  window.addEventListener('wheel', (e) => {
+    const step = e.deltaMode === 1 ? e.deltaY * 34 : e.deltaY;
+    const wheel = e.deltaMode === 1 || (Math.abs(step) >= 80 && e.deltaX === 0);
+    if (!wheel || e.ctrlKey || e.shiftKey || e.defaultPrevented || document.querySelector('dialog[open]') || e.target.closest('select, textarea')) { stop(); return; }
+    e.preventDefault();
+    if (!last) { at = goal = window.scrollY; last = performance.now(); requestAnimationFrame(glide); }
+    goal = Math.max(0, Math.min(page.scrollHeight - window.innerHeight, goal + step));
+  }, { passive: false });
+  ['keydown', 'pointerdown', 'touchstart'].forEach((n) => window.addEventListener(n, stop, { passive: true }));
+}
+
 /* ---------- Pack it first ---------- */
 const packer = $('[data-packer]');
 if (packer) {

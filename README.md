@@ -14,6 +14,12 @@ $ php bin/console race
   DropSafe:    5 orders accepted, oversold by 0
 ```
 
+## Real data and training
+
+The dashboard also runs on 99,441 real orders that Olist, a marketplace in Brazil, published. The app learned from them which parcels will come late: checking the riskiest 10% finds 42% of all late ones, on months it never learned from. The model is trained in Python and runs in plain PHP. A second real dataset, 1,067,371 sales rows, shows what the right indexes do: one customer's history went from 151 ms to 3 ms.
+
+Where the data comes from, how it was checked and where the model is weak: [ml/README.md](ml/README.md).
+
 ## Run it
 
 With Docker:
@@ -22,6 +28,7 @@ With Docker:
 docker compose up -d --build
 docker compose exec web php bin/console migrate
 docker compose exec web php bin/console seed --demo
+docker compose exec web php bin/console real-data     # 99,441 real orders, for the Real data and Training pages
 docker compose exec web php bin/console admin you@example.com   # prints a password once
 ```
 

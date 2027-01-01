@@ -41,6 +41,21 @@ final class AdminOpsController extends AdminController
         });
     }
 
+    public function real(): Response
+    {
+        return $this->guard(fn (): Response => $this->admin('real', 'Real data', [
+            'ready' => $this->app->real->ready(), 'source' => $this->app->real->source(), 'speed' => $this->app->real->speed(),
+            'report' => $this->app->real->ready() ? $this->app->real->report() : [],
+        ]));
+    }
+
+    public function training(): Response
+    {
+        return $this->guard(fn (): Response => $this->admin('training', 'Training', [
+            'ready' => $this->app->real->ready(), 'model' => $this->app->real->risk->model, 'riskiest' => $this->app->real->riskiest(), 'risk' => $this->app->real->risk,
+        ]));
+    }
+
     public function growth(): Response
     {
         return $this->guard(fn (): Response => $this->admin('growth', 'Tests and tracking', [

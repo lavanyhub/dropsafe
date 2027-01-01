@@ -8,6 +8,8 @@
 | MVC, PSR-12, Composer | `src/`, `composer.json`, `composer.lock` |
 | Schema, indexing, EXPLAIN, transactions | `database/migrations/`, `docs/QUERIES.md`, `Service/Stock.php` |
 | Razorpay orders, signatures, webhooks, refunds, links | `RazorpayGateway.php`, `Service/Webhooks.php` |
+| MySQL on a million real rows | `scripts/speed_test.php`, `resources/speed.json`, `/admin/real-data` |
+| Machine learning on real orders | `ml/`, `Service/LateRisk.php`, `/admin/training` |
 | UPI and COD | `Service/Orders.php`, `Service/RtoRisk.php` |
 | Rates, AWB, tracking, NDR, RTO | `Integration/Courier.php`, `ShiprocketStatus.php`, `Orders::courierUpdate()`, `retryDelivery()` |
 | Returns | `Service/Returns.php`, `/admin/returns` |

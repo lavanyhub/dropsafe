@@ -21,7 +21,7 @@ jobs:
       - name: Run the real shop and copy it
         run: |
           cp .env.example .env && sed -i 's/^REDIS_HOST=.*/REDIS_HOST=/' .env
-          php bin/console migrate && php bin/console seed --demo
+          php bin/console migrate && php bin/console seed --demo && php bin/console real-data
           export ADMIN_EMAIL=owner@nomara.example
           ADMIN_PASSWORD=$(php bin/console admin "$ADMIN_EMAIL" | sed 's/.*password \([^ ]*\).*/\1/'); export ADMIN_PASSWORD
           PHP_CLI_SERVER_WORKERS=4 php -S localhost:8080 -t public public/index.php > /tmp/shop.log 2>&1 &

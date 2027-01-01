@@ -1,0 +1,27 @@
+-- Real orders from Olist (Brazil, 2016 to 2018), kept apart from the shop's own tables. Money is in centavos.
+CREATE TABLE real_orders (
+  id CHAR(16) CHARACTER SET ascii PRIMARY KEY,
+  status VARCHAR(12) NOT NULL,
+  placed DATETIME NOT NULL,
+  handed DATETIME NULL,
+  delivered DATETIME NULL,
+  promised DATE NOT NULL,
+  state CHAR(2) NOT NULL,
+  seller_state CHAR(2) NULL,
+  category VARCHAR(50) NULL,
+  price INT UNSIGNED NULL,
+  freight INT UNSIGNED NULL,
+  paid INT UNSIGNED NULL,
+  method VARCHAR(12) NULL,
+  stars TINYINT UNSIGNED NULL,
+  km DECIMAL(8,3) NOT NULL,
+  grams INT UNSIGNED NOT NULL,
+  litres DECIMAL(9,4) NOT NULL,
+  route_late DECIMAL(7,6) NOT NULL,
+  recent_late DECIMAL(7,6) NOT NULL,
+  unseen TINYINT(1) NOT NULL DEFAULT 0,
+  risk FLOAT NULL,
+  KEY placed_paid (placed, paid),
+  KEY unseen_risk (unseen, risk),
+  KEY state_late (state, delivered, promised)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

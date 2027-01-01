@@ -18,7 +18,7 @@ final class GrowthTest extends TestCase
         $this->app = new App(dirname(__DIR__, 2), (string) getenv('TEST_DSN'));
         $migrator = new Migrator($this->app->db, dirname(__DIR__, 2) . '/database/migrations');
         $migrator->dropEverything();
-        self::assertCount(4, $migrator->run());
+        self::assertCount(5, $migrator->run());
         self::assertSame([], $migrator->run(), 'Running twice must change nothing');
         $this->app->db->pdo->exec("INSERT INTO products (slug,name,category,tagline,description,specs,weight_g)
             VALUES ('t','Test bag','Bags','-','-','{}',500)");

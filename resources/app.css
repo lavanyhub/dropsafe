@@ -70,7 +70,19 @@ html { scroll-behavior: smooth; }
 .dawn { color: #151A3B; } .dawn::after { background: linear-gradient(100deg, #ffe3d599 5%, transparent 52%); } .dawn .btn-light { @apply bg-ink text-white hover:bg-cobalt; }
 .at-hill { color: #151A3B; } .at-hill::after { background: linear-gradient(260deg, #ffe0b8b3 10%, transparent 55%); } .at-hill .btn-light { @apply bg-ink text-white hover:bg-cobalt; } .at-street::after, .at-berth::after { background: linear-gradient(100deg, #0a0d2bcc 8%, transparent 60%); }
 .side-right .scene-text { justify-self: end; }
-@media (min-width: 801px) { .after { position: sticky; top: 0; } .scene.dawn { position: sticky; top: 0; } .story, .packer { position: relative; z-index: 1; } }
+@media (min-height: 560px) { .trip .scene { position: sticky; top: 0; } } .story, .packer { position: relative; z-index: 1; }
+/* Light follows the scroll. --in is how far a place has arrived, --out how far the next hour has covered it. */
+.scene { --in: 1; --out: 0; } .trip .after { border-radius: calc((1 - var(--in)) * 3rem) calc((1 - var(--in)) * 3rem) 0 0; box-shadow: 0 -2rem 5rem #0a0d2b59; }
+.trip .scene > picture { opacity: calc(.18 + .82 * var(--in)); } .trip .scene > picture img { scale: calc(1.16 - .1 * var(--in) - .06 * var(--out)); } .trip .scene-text { translate: 0 calc((1 - var(--in)) * 7rem - var(--out) * 5rem); }
+.trip .scene::before { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: var(--out); } .dawn::before { background: linear-gradient(#ffb45ce6, #f2793fd9 60%, #7a3b52e6); } .trip .at-hill::before { background: linear-gradient(#2a1f63f2, #a13f7ad9 55%, #0d1036f2); } .trip .at-street::before { background: linear-gradient(#05071df7, #0d1036e6); } .trip .at-berth::before { background: linear-gradient(#8fa6f2f2, #ffd9bdf2); }
+.trip .scene-in::before { content: ''; position: absolute; z-index: -1; pointer-events: none; width: 90vmax; height: 90vmax; left: -45vmax; top: -45vmax; border-radius: 50%; opacity: calc(var(--in) * (1 - var(--out))); will-change: transform; }
+.dawn .scene-in::before { background: radial-gradient(closest-side, #fff3dcb3, #ffd19a59 45%, transparent); transform: translate(36vw, calc(64vh - var(--out) * 70vh)); }
+.trip .at-hill .scene-in::before { background: radial-gradient(closest-side, #fff0c4d9, #ffb45c66 35%, transparent); transform: translate(21vw, calc(-20vh + var(--in) * 44vh + var(--out) * 50vh)); }
+.trip .at-street .scene-in::before { background: radial-gradient(closest-side, #ff4f9e66, #3ad6ff26 50%, transparent); transform: translate(calc(130vw - var(--in) * 60vw - var(--out) * 90vw), 46vh); }
+.trip .at-berth .scene-in::before { background: radial-gradient(closest-side, #ffd28a73, #ffb45c26 50%, transparent); transform: translate(calc(-60vw + var(--in) * 90vw + var(--out) * 110vw), 30vh); }
+.clock { position: sticky; top: calc(100vh - 5.5rem); z-index: 6; height: 0; margin: 0; text-align: right; padding-right: max(1.25rem, 3vw); color: #fff; font-size: 1.35rem; font-variant-numeric: tabular-nums; pointer-events: none; text-shadow: 0 0 1.2rem #0a0d2bcc; }
+@media (max-width: 800px) { .clock { display: none; } .dawn .scene-in::before { opacity: calc(.35 * (1 - var(--out))); } }
+.packer { border-radius: 3rem 3rem 0 0; margin-top: -3rem; } .page-home main { background: var(--sky, #EAEEFB); } .page-home #bags .card-img { overflow: clip; }
 .at-berth::after { background: linear-gradient(260deg, #0a0d2bcc 8%, transparent 60%); }
 @media (min-width: 1000px) { .at-berth .scene-text { max-width: 29rem; } }
 @media (max-aspect-ratio: 4/5) { .scene-in { padding-block: 5.5rem 2rem; } .dawn::after, .at-hill::after { background: linear-gradient(#ffe3d5d9 20%, transparent 50%); } .at-street::after, .at-berth::after { background: linear-gradient(#0a0d2be6 22%, transparent 55%); } }
@@ -78,7 +90,7 @@ html { scroll-behavior: smooth; }
 /* The sun comes up once, when the shop opens. */
 @media (prefers-reduced-motion: no-preference) {
   .dawn > picture img { animation: sunrise 2.2s cubic-bezier(.2, .6, .3, 1) both; } @keyframes sunrise { from { filter: brightness(.42) saturate(.7) hue-rotate(-14deg); transform: scale(1.05); } }
-  @supports (animation-timeline: view()) { .after > picture img { animation: near linear both; animation-timeline: view(); animation-range: entry; } @keyframes near { from { transform: scale(1.14) translateY(-4%); } } }
+  @supports (animation-timeline: view()) { #bags .card-img img, .said .card-img img { animation: drift linear both; animation-timeline: view(); } @keyframes drift { from { transform: scale(1.14) translateY(4%); } to { transform: scale(1.14) translateY(-4%); } } }
 }
 .page-home .top { position: absolute; left: 0; right: 0; z-index: 5; background: linear-gradient(#ffeadfd9, #ffeadf00); color: #151A3B; }
 
