@@ -9,6 +9,4 @@ services:
     dockerContext: .
     healthCheckPath: /health
     envVars:
-      - { key: APP_KEY, generateValue: true }
-      - { key: RAZORPAY_WEBHOOK_SECRET, generateValue: true }
       - { key: DEMO_ADMIN_PASSWORD, generateValue: true }

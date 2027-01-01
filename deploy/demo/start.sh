@@ -3,7 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export PORT="${PORT:-10000}" APP_ENV=demo APP_URL="${RENDER_EXTERNAL_URL:-http://localhost:$PORT}"
-: "${DEMO_ADMIN_PASSWORD:?Set DEMO_ADMIN_PASSWORD}" "${APP_KEY:?Set APP_KEY}" "${RAZORPAY_WEBHOOK_SECRET:?Set RAZORPAY_WEBHOOK_SECRET}"
+: "${DEMO_ADMIN_PASSWORD:?Set DEMO_ADMIN_PASSWORD}"
+# The data starts fresh every time, so these secrets can too.
+fresh() { php -r 'echo bin2hex(random_bytes(32));'; }
+export APP_KEY="${APP_KEY:-$(fresh)}" RAZORPAY_WEBHOOK_SECRET="${RAZORPAY_WEBHOOK_SECRET:-$(fresh)}"
 mkdir -p /run/mysqld && chown mysql:mysql /run/mysqld
 mariadbd --user=mysql &
 for _ in $(seq 120); do mariadb-admin ping > /dev/null 2>&1 && break; sleep 1; done
