@@ -2,7 +2,10 @@
 # Starts the database, brings the sample dates up to today, then serves the shop.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export PORT="${PORT:-10000}" APP_ENV=demo APP_URL="${RENDER_EXTERNAL_URL:-http://localhost:$PORT}"
+export PORT="${PORT:-10000}" APP_ENV=demo
+# The host tells us our own address.
+if [ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ]; then APP_URL="https://$RAILWAY_PUBLIC_DOMAIN"; fi
+export APP_URL="${APP_URL:-${RENDER_EXTERNAL_URL:-http://localhost:$PORT}}"
 : "${DEMO_ADMIN_PASSWORD:?Set DEMO_ADMIN_PASSWORD}"
 # The data starts fresh every time, so these secrets can too.
 fresh() { php -r 'echo bin2hex(random_bytes(32));'; }
