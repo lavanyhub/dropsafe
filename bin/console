@@ -35,6 +35,28 @@ switch ($command) {
         }
         require "$root/database/seed.php";
         break;
+    case 'demo': // public demo only: sample dates move to today, and the admin gets the host's password
+        $password = $app->config->get('DEMO_ADMIN_PASSWORD');
+        if ($app->config->get('APP_ENV') !== 'demo' || strlen($password) < 12) {
+            exit("Refused: this is only for APP_ENV=demo, with a DEMO_ADMIN_PASSWORD of 12 letters or more.\n");
+        }
+        $hours = max(0, (int) $app->db->value('SELECT TIMESTAMPDIFF(HOUR, MAX(created_at), UTC_TIMESTAMP()) FROM orders'));
+        $columns = ['orders' => ['created_at', 'confirmed_at', 'reserved_until', 'delivered_at'], 'shipment_events' => ['created_at'],
+            'stock_ledger' => ['created_at'], 'reviews' => ['created_at'], 'agent_runs' => ['created_at'], 'returns' => ['created_at', 'closed_at']];
+        foreach ($columns as $table => $names) {
+            $set = implode(', ', array_map(static fn (string $c): string => "$c = $c + INTERVAL $hours HOUR", $names));
+            $app->db->run("UPDATE $table SET $set");
+        }
+        $days = intdiv($hours, 24);
+        $app->db->run("UPDATE shipments SET promised_on = promised_on + INTERVAL $days DAY");
+        $app->db->run("UPDATE funnel_daily SET day = day + INTERVAL $days DAY ORDER BY day DESC");
+        $app->db->run(
+            "INSERT INTO admins (email, password_hash) VALUES ('owner@nomara.example', ?)
+             ON DUPLICATE KEY UPDATE password_hash = VALUES(password_hash), totp_secret = NULL",
+            [password_hash($password, PASSWORD_ARGON2ID)]
+        );
+        echo "Demo ready. Sample data moved forward by $hours hours.\n";
+        break;
     case 'admin':
         $email = strtolower($argv[2] ?? exit("Usage: bin/console admin you@example.com [owner|staff]\n"));
         $role = ($argv[3] ?? 'owner') === 'staff' ? 'staff' : 'owner';

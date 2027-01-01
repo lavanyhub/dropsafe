@@ -1,0 +1,14 @@
+# Free demo on Render: New > Blueprint, pick this repository, Apply.
+services:
+  - type: web
+    name: dropsafe-nomara
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/demo/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - { key: APP_KEY, generateValue: true }
+      - { key: RAZORPAY_WEBHOOK_SECRET, generateValue: true }
+      - { key: DEMO_ADMIN_PASSWORD, generateValue: true }

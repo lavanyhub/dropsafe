@@ -27,6 +27,7 @@ $boot = 'document.documentElement.classList.add("js");window.dataLayer=window.da
 </head>
 <body class="bg-mist text-ink font-body antialiased" data-page="<?= View::e($pageName ?? 'other') ?>" data-gtm="<?= View::e($config->get('GTM_ID')) ?>" data-pixel="<?= View::e($config->get('META_PIXEL_ID')) ?>">
 <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-ink focus:text-white focus:p-3">Skip to content</a>
+<?php if ($config->get('APP_ENV') === 'demo') : ?><p class="bg-white text-center text-sm px-4 py-2">Demo shop. Payments are pretend and no email is sent, so please do not enter real details.</p><?php endif ?>
 <header class="top bg-ink text-white">
   <div class="wrap flex items-center justify-between h-16">
     <a href="/" class="wide text-xl leading-none py-3">nomara</a>
