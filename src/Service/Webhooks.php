@@ -36,6 +36,13 @@ final class Webhooks
                 (int) $payment['amount']
             );
         }
+        if ($type === 'payment_link.paid' && is_array($payment)) {
+            $result = $this->orders->markLinkPaid(
+                (string) ($event['payload']['payment_link']['entity']['id'] ?? ''),
+                (string) $payment['id'],
+                (int) $payment['amount']
+            );
+        }
         // Recorded after the work: if we crash midway Razorpay retries, and markPaid is safe to repeat.
         $this->db->run(
             'INSERT INTO webhook_events (event_id, type) VALUES (?, ?)

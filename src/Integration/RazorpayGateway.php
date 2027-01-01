@@ -24,6 +24,25 @@ final class RazorpayGateway implements PaymentGateway
         return (string) $order['id'];
     }
 
+    public function createLink(array $order, string $returnUrl): array
+    {
+        $link = Http::post(self::API . '/payment_links', [
+            'amount' => (int) $order['total'],
+            'currency' => 'INR',
+            'accept_partial' => false,
+            'expire_by' => time() + 86400,
+            // Razorpay refuses a reused reference, so each attempt gets its own.
+            'reference_id' => $order['public_id'] . '-' . bin2hex(random_bytes(3)),
+            'description' => "Order {$order['public_id']}",
+            'customer' => ['name' => $order['name'], 'email' => $order['email'], 'contact' => '+91' . $order['phone']],
+            'notify' => ['sms' => false, 'email' => false], // we send it ourselves, once
+            'callback_url' => $returnUrl,
+            'callback_method' => 'get',
+        ], [], "$this->keyId:$this->keySecret");
+
+        return ['id' => (string) $link['id'], 'url' => (string) $link['short_url']];
+    }
+
     public function refund(string $paymentId, int $paise): void
     {
         Http::post(
