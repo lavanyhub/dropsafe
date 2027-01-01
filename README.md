@@ -1,6 +1,7 @@
 # DropSafe
 
-**Live demo:** https://lavanyhub.github.io/dropsafe/ and its [dashboard](https://lavanyhub.github.io/dropsafe/admin/). GitHub Pages cannot run PHP, so the demo is a copy of the real pages, rebuilt every night, with cart, payment and delivery played in the browser. The PHP app itself runs with the steps below.
+**Live demo:** https://lavanyhub.github.io/dropsafe/ and its [dashboard](https://lavanyhub.github.io/dropsafe/admin/). GitHub Pages cannot run PHP, so the demo is a copy of the real pages, rebuilt every night, with cart, payment and delivery played in the browser. 
+**The real app:** https://dropsafe-nomara-production.up.railway.app/ runs the PHP code and its database on Railway, with sample data and pretend payments. It sleeps when nobody is there, so the first page can take a few seconds.
 
 A PHP 8.3 and MySQL store that stays correct on its worst day: a sale, where hundreds of people want the last few bags.
 

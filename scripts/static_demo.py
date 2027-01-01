@@ -12,6 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 web = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 web.addheaders = [('User-Agent', 'static-demo crawler')]
 CODE = 'https://github.com/lavanyhub/dropsafe'
+REAL = 'https://dropsafe-nomara-production.up.railway.app'
 
 
 def get(path, data=None):
@@ -78,7 +79,7 @@ def dress(text, admin):
         text = re.sub(r'<form method="post" action="[^"]*logout">.*?</form>', '', text, flags=re.S)
     else:
         note = (f'<p class="bg-white text-center text-sm px-4 py-2">Browser demo of a PHP and MySQL shop. Payments are pretend. '
-                f'<a class="underline" href="{BASE}/admin/">See the dashboard</a> or <a class="underline" href="{CODE}">the code</a></p>')
+                f'See <a class="underline" href="{BASE}/admin/">the dashboard</a>, <a class="underline" href="{REAL}">the real app</a> or <a class="underline" href="{CODE}">the code</a></p>')
         text = text.replace('<header class="top', note + '<header class="top', 1)
     boot = f'<script>window.DEMO={{base:{json.dumps(BASE)},admin:{json.dumps(admin)}}}</script><script src="{BASE}/demo.js" defer></script>'
     return re.sub(r'(<script src="[^"]*/assets/(?:app|admin)\.js)', lambda m: boot + m[1], text, count=1)
